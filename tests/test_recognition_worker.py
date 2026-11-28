@@ -439,5 +439,37 @@ class RecognitionWorkerTests(unittest.IsolatedAsyncioTestCase):
             await task
 
 
+    async def test_run_once_propagates_cancellation_without_ack_or_retry(self):
+        import asyncio
+
+        queue = FakeQueue(Job())
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        class SlowResolver(FakeResolver):
+            async def resolve(self, metadata):
+                started.set()
+                try:
+                    await asyncio.sleep(5)
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
+
+        worker = RecognitionWorker(
+            queue=queue, resolver=SlowResolver(), review_queue=FakeReviewQueue(),
+            worker_id="recognizer", lease_seconds=1,
+        )
+        task = asyncio.create_task(worker.run_once())
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        self.assertTrue(cancelled.is_set())
+        self.assertEqual(queue.completed, [])
+        self.assertEqual(queue.failed, [])
+        self.assertEqual(queue.quarantined, [])
+
+
 if __name__ == "__main__":
     unittest.main()
