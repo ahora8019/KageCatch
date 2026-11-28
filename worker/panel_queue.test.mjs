@@ -369,3 +369,28 @@ test("engine enable callback sends an authenticated Core state change and refres
   assert.match(edit.payload.text, /حالت: 🟢 روشن/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
 });
+
+
+test("concurrent queue workers atomically deliver a request only once", async () => {
+  const env = envWithDb();
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 888 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  const sent = [];
+  const sendTelegram = async (_method, payload) => {
+    sent.push(payload);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { message_id: 1000 + sent.length };
+  };
+
+  const results = await Promise.all([
+    processPanelQueue(env, sendTelegram),
+    processPanelQueue(env, sendTelegram),
+  ]);
+
+  assert.deepEqual(results, [{ processed: 1 }, { processed: 0 }]);
+  assert.equal(sent.length, 1);
+  assert.equal(env.db.rows.get(requestId).status, "completed");
+});
