@@ -19,6 +19,24 @@ class FakeD1 {
           }
           return { meta: { changes: 1 } };
         }
+        if (sql.startsWith("UPDATE panel_requests SET status = 'pending'")) {
+          for (const row of db.rows.values()) {
+            if (row.status === "processing" && row.updated_at === "2000-01-01 00:00:00" && row.attempts < 3) {
+              row.status = "pending";
+              row.updated_at = new Date().toISOString();
+            }
+          }
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("UPDATE panel_requests SET status = 'failed'")) {
+          for (const row of db.rows.values()) {
+            if (row.status === "processing" && row.updated_at === "2000-01-01 00:00:00" && row.attempts >= 3) {
+              row.status = "failed";
+              row.last_error_code = "delivery_attempts_exhausted";
+            }
+          }
+          return { meta: { changes: 1 } };
+        }
         if (sql.startsWith("UPDATE panel_requests SET status = 'completed'")) {
           const [panel_message_id, request_id] = v;
           const row = db.rows.get(request_id); if (row) Object.assign(row, { status: "completed", panel_message_id });
@@ -370,6 +388,37 @@ test("engine enable callback sends an authenticated Core state change and refres
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
 });
 
+
+test("concurrent recovery workers redeliver a stale claim at most once", async () => {
+  const env = envWithDb();
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 889 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  const row = env.db.rows.get(requestId);
+  row.status = "processing";
+  row.attempts = 1;
+  row.updated_at = "2000-01-01 00:00:00";
+
+  const sent = [];
+  const sendTelegram = async (_method, payload) => {
+    sent.push(payload);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { message_id: 1100 + sent.length };
+  };
+
+  const results = await Promise.all([
+    processPanelQueue(env, sendTelegram),
+    processPanelQueue(env, sendTelegram),
+  ]);
+
+  assert.equal(sent.length, 1);
+  assert.equal(results.filter((result) => result.processed === 1).length, 1);
+  assert.equal(results.filter((result) => result.processed === 0).length, 1);
+  assert.equal(env.db.rows.get(requestId).status, "completed");
+  assert.equal(env.db.rows.get(requestId).attempts, 2);
+});
 
 test("concurrent queue workers atomically deliver a request only once", async () => {
   const env = envWithDb();
