@@ -360,5 +360,28 @@ class RecognitionWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(elapsed, 0.045)
 
 
+    async def test_stop_event_interrupts_queue_failure_backoff(self):
+        import asyncio
+
+        stop = asyncio.Event()
+        backoff_started = asyncio.Event()
+
+        class FailingQueue(FakeQueue):
+            async def recover_expired(self):
+                backoff_started.set()
+                raise OSError("temporary queue outage")
+
+        queue = FailingQueue(None)
+        worker = RecognitionWorker(
+            queue=queue, resolver=FakeResolver(), review_queue=FakeReviewQueue(),
+            worker_id="recognizer", recovery_interval=60,
+        )
+
+        task = asyncio.create_task(worker.run_forever(stop_event=stop, idle_sleep=0.001))
+        await backoff_started.wait()
+        stop.set()
+        self.assertEqual(await asyncio.wait_for(task, timeout=0.2), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
