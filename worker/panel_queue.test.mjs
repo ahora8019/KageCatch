@@ -443,3 +443,28 @@ test("concurrent queue workers atomically deliver a request only once", async ()
   assert.equal(sent.length, 1);
   assert.equal(env.db.rows.get(requestId).status, "completed");
 });
+
+
+test("fresh processing claims are not recovered or redelivered", async () => {
+  const env = envWithDb();
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 890 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  const row = env.db.rows.get(requestId);
+  row.status = "processing";
+  row.attempts = 1;
+  row.updated_at = new Date().toISOString();
+
+  const sent = [];
+  const result = await processPanelQueue(env, async (_method, payload) => {
+    sent.push(payload);
+    return { message_id: 1200 };
+  });
+
+  assert.deepEqual(result, { processed: 0 });
+  assert.equal(sent.length, 0);
+  assert.equal(env.db.rows.get(requestId).status, "processing");
+  assert.equal(env.db.rows.get(requestId).attempts, 1);
+});
