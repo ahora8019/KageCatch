@@ -23,6 +23,7 @@ class FakeD1 {
           for (const row of db.rows.values()) {
             if (row.status === "processing" && row.updated_at === "2000-01-01 00:00:00" && row.attempts < 3) {
               row.status = "pending";
+              row.last_error_code = null;
               row.updated_at = new Date().toISOString();
             }
           }
@@ -286,6 +287,7 @@ test("stale processing claims are recovered and exhausted attempts are failed", 
   const row = env.db.rows.get(requestId);
   row.status = "processing";
   row.attempts = 2;
+  row.last_error_code = "telegram_delivery_failed";
   row.updated_at = "2000-01-01 00:00:00";
 
   const sent = [];
@@ -298,6 +300,7 @@ test("stale processing claims are recovered and exhausted attempts are failed", 
   assert.equal(sent.length, 1);
   assert.equal(env.db.rows.get(requestId).status, "completed");
   assert.equal(env.db.rows.get(requestId).attempts, 3);
+  assert.equal(env.db.rows.get(requestId).last_error_code, undefined);
 
   row.status = "processing";
   row.attempts = 3;
