@@ -114,6 +114,13 @@ class PersistentManualReviewQueue:
         }
 
     @staticmethod
+    def _deserialize_timestamp(value: str) -> datetime:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("persisted timestamps must be timezone-aware")
+        return parsed.astimezone(timezone.utc)
+
+    @staticmethod
     def _deserialize(record: dict) -> ReviewItem:
         try:
             return ReviewItem(
