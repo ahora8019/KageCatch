@@ -471,3 +471,21 @@ test("fresh processing claims are not recovered or redelivered", async () => {
   assert.equal(env.db.rows.get(requestId).status, "processing");
   assert.equal(env.db.rows.get(requestId).attempts, 1);
 });
+
+
+test("queue recovery failure is surfaced without claiming or delivering work", async () => {
+  const env = envWithDb();
+  const originalPrepare = env.KAGECATCH_DB.prepare.bind(env.KAGECATCH_DB);
+  let first = true;
+  env.KAGECATCH_DB.prepare = (sql) => {
+    if (first && sql.startsWith("UPDATE panel_requests SET status = 'pending'")) {
+      first = false;
+      throw new Error("synthetic D1 outage");
+    }
+    return originalPrepare(sql);
+  };
+  const result = await processPanelQueue(env, async () => {
+    throw new Error("should not deliver when recovery fails");
+  });
+  assert.deepEqual(result, { processed: 0, error: "recovery_failed" });
+});
