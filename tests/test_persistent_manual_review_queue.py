@@ -148,5 +148,37 @@ class PersistentManualReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await queue.expire_old_items(), 4)
 
 
+    async def test_deserialize_rejects_naive_persisted_timestamps(self):
+        record = {
+            "review_id": "review-1",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T12:00:00",
+            "expires_at": "2026-11-08T12:15:00+00:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        with self.assertRaises(RuntimeError):
+            PersistentManualReviewQueue._deserialize(record)
+
+    async def test_deserialize_normalizes_aware_timestamps_to_utc(self):
+        record = {
+            "review_id": "review-2",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T15:00:00+03:00",
+            "expires_at": "2026-11-08T15:15:00+03:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        item = PersistentManualReviewQueue._deserialize(record)
+        self.assertEqual(item.created_at.tzinfo, timezone.utc)
+        self.assertEqual(item.expires_at.tzinfo, timezone.utc)
+        self.assertEqual(item.created_at.hour, 12)
+
 if __name__ == "__main__":
     unittest.main()
