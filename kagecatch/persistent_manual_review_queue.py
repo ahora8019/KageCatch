@@ -122,8 +122,8 @@ class PersistentManualReviewQueue:
                 spawn_id=int(record["spawn_id"]),
                 anime_name=record["anime_name"],
                 candidates=tuple(record["candidates"]),
-                created_at=self._deserialize_timestamp(record["created_at"]),
-                expires_at=self._deserialize_timestamp(record["expires_at"]),
+                created_at=PersistentManualReviewQueue._deserialize_timestamp(record["created_at"]),
+                expires_at=PersistentManualReviewQueue._deserialize_timestamp(record["expires_at"]),
                 status=ReviewStatus(record["status"]),
                 selected_character=record.get("selected_character"),
             )
