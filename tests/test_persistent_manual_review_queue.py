@@ -223,6 +223,29 @@ class PersistentManualReviewQueueTests(unittest.IsolatedAsyncioTestCase):
                     })
 
 
+    async def test_deserialize_rejects_inconsistent_terminal_fields(self):
+        base = {
+            "review_id": "review-1",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T12:00:00+00:00",
+            "expires_at": "2026-11-08T12:15:00+00:00",
+        }
+        for status, selected_character in (
+            ("approved", None),
+            ("pending", "Megumin"),
+            ("rejected", "Megumin"),
+        ):
+            with self.subTest(status=status, selected_character=selected_character):
+                with self.assertRaises(RuntimeError):
+                    PersistentManualReviewQueue._deserialize({
+                        **base,
+                        "status": status,
+                        "selected_character": selected_character,
+                    })
+
     async def test_serialize_persists_terminal_state_fields(self):
         item = await PersistentManualReviewQueue(store=FakeDurableStore()).enqueue(
             user_id="12345", spawn_id=90, anime_name="KonoSuba",
