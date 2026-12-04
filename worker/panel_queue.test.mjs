@@ -220,6 +220,33 @@ test("only the owner can close a panel and closed panels reject later callbacks"
 });
 
 
+test("recovery failure stops dispatch without claiming pending work", async () => {
+  const env = envWithDb();
+  const accepted = await enqueuePanelRequest(signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 321 }), env);
+  const requestId = (await accepted.json()).request_id;
+  const originalPrepare = env.KAGECATCH_DB.prepare.bind(env.KAGECATCH_DB);
+  let failed = false;
+  env.KAGECATCH_DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    if (!failed && sql.startsWith("UPDATE panel_requests SET status = 'failed'")) {
+      failed = true;
+      return {
+        bind(...values) { statement.bind(...values); return this; },
+        async run() { throw new Error("synthetic D1 recovery failure"); },
+      };
+    }
+    return statement;
+  };
+  const sent = [];
+  const result = await processPanelQueue(env, async () => {
+    sent.push(true);
+    return { message_id: 999 };
+  });
+  assert.deepEqual(result, { processed: 0, error: "recovery_failed" });
+  assert.equal(sent.length, 0);
+  assert.equal(env.db.rows.get(requestId).status, "pending");
+});
+
 test("panel delivery retries are bounded and eventually mark the request failed", async () => {
   const env = envWithDb();
   const accepted = await enqueuePanelRequest(signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 654 }), env);
