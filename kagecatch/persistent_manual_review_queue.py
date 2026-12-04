@@ -143,16 +143,46 @@ class PersistentManualReviewQueue:
                 for candidate in candidates
             ):
                 raise ValueError("stored candidates are invalid")
+            review_id = record["review_id"]
+            user_id = record["user_id"]
+            anime_name = record["anime_name"]
+            status = ReviewStatus(record["status"])
+            selected_character = record.get("selected_character")
+            if (
+                not isinstance(review_id, str) or not review_id.strip()
+                or len(review_id) > 128
+                or not isinstance(user_id, str) or not user_id.strip()
+                or len(user_id) > 128
+                or not isinstance(anime_name, str) or not anime_name.strip()
+                or len(anime_name.strip()) > 300
+                or (
+                    selected_character is not None
+                    and (
+                        not isinstance(selected_character, str)
+                        or not selected_character.strip()
+                        or len(selected_character.strip()) > 100
+                    )
+                )
+                or (
+                    status is ReviewStatus.APPROVED
+                    and selected_character is None
+                )
+                or (
+                    status is not ReviewStatus.APPROVED
+                    and selected_character is not None
+                )
+            ):
+                raise ValueError("stored review fields are invalid")
             return ReviewItem(
-                review_id=record["review_id"],
-                user_id=record["user_id"],
+                review_id=review_id,
+                user_id=user_id,
                 spawn_id=spawn_id,
-                anime_name=record["anime_name"],
+                anime_name=anime_name,
                 candidates=tuple(candidates),
                 created_at=created_at,
                 expires_at=expires_at,
-                status=ReviewStatus(record["status"]),
-                selected_character=record.get("selected_character"),
+                status=status,
+                selected_character=selected_character,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise RuntimeError("manual review store returned an invalid record") from exc
