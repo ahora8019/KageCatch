@@ -4,7 +4,20 @@ import { createHmac, createHash } from "node:crypto";
 import { enqueuePanelRequest, processPanelQueue, handlePanelCallback, parsePanelCallback } from "./panel_queue.mjs";
 
 class FakeD1 {
-  constructor() { this.rows = new Map(); }
+  constructor() { this.rows = new Map(); this.failBatch = false; }
+  async batch(statements) {
+    const snapshot = new Map([...this.rows].map(([key, value]) => [key, { ...value }]));
+    if (this.failBatch) throw new Error("synthetic D1 batch failure");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    } catch (error) {
+      this.rows = snapshot;
+      throw error;
+    }
+  }
+
   prepare(sql) {
     const db = this;
     return {
@@ -334,4 +347,24 @@ test("engine enable callback sends an authenticated Core state change and refres
   assert.match(signedHeaders.get("X-KageCatch-Nonce"), /^[a-f0-9]{32}$/);
   assert.match(edit.payload.text, /حالت: 🟢 روشن/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
+});
+
+
+test("queue recovery is atomic and stops before dispatch when D1 batch fails", async () => {
+  const env = envWithDb();
+  const accepted = await enqueuePanelRequest(signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 321 }), env);
+  const requestId = (await accepted.json()).request_id;
+  const row = env.db.rows.get(requestId);
+  row.status = "processing";
+  row.attempts = 1;
+  row.last_error_code = "telegram_delivery_failed";
+  row.updated_at = "2000-01-01 00:00:00";
+  env.db.failBatch = true;
+  const sent = [];
+  const result = await processPanelQueue(env, async (...args) => { sent.push(args); return { message_id: 1 }; });
+  assert.deepEqual(result, { processed: 0, error: "recovery_failed" });
+  assert.equal(sent.length, 0);
+  assert.equal(env.db.rows.get(requestId).status, "processing");
+  assert.equal(env.db.rows.get(requestId).attempts, 1);
+  assert.equal(env.db.rows.get(requestId).last_error_code, "telegram_delivery_failed");
 });
