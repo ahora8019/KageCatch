@@ -147,6 +147,31 @@ class PersistentManualReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         queue = PersistentManualReviewQueue(store=ExpiringStore())
         self.assertEqual(await queue.expire_old_items(), 4)
 
+    async def test_rejects_naive_persisted_timestamp(self):
+        queue = PersistentManualReviewQueue(store=FakeDurableStore())
+        record = {
+            "review_id": "r1", "user_id": "12345", "spawn_id": 1,
+            "anime_name": "KonoSuba", "candidates": ["Megumin"],
+            "created_at": "2026-11-08T12:00:00",
+            "expires_at": "2026-11-08T12:15:00+00:00",
+            "status": "pending", "selected_character": None,
+        }
+        with self.assertRaises(RuntimeError):
+            queue._deserialize(record)
+
+    async def test_rejects_non_positive_persisted_expiry_window(self):
+        queue = PersistentManualReviewQueue(store=FakeDurableStore())
+        for expires_at in ("2026-11-08T12:00:00+00:00", "2026-11-08T11:59:59+00:00"):
+            record = {
+                "review_id": "r1", "user_id": "12345", "spawn_id": 1,
+                "anime_name": "KonoSuba", "candidates": ["Megumin"],
+                "created_at": "2026-11-08T12:00:00+00:00",
+                "expires_at": expires_at,
+                "status": "pending", "selected_character": None,
+            }
+            with self.assertRaises(RuntimeError):
+                queue._deserialize(record)
+
 
 if __name__ == "__main__":
     unittest.main()
