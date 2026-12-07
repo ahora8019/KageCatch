@@ -114,16 +114,29 @@ class PersistentManualReviewQueue:
         }
 
     @staticmethod
-    def _deserialize(record: dict) -> ReviewItem:
+    def _deserialize_timestamp(value: object) -> datetime:
+        if not isinstance(value, str):
+            raise ValueError("timestamp must be an ISO-8601 string")
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("timestamp must include timezone information")
+        return parsed.astimezone(timezone.utc)
+
+    @classmethod
+    def _deserialize(cls, record: dict) -> ReviewItem:
         try:
+            created_at = cls._deserialize_timestamp(record["created_at"])
+            expires_at = cls._deserialize_timestamp(record["expires_at"])
+            if expires_at <= created_at:
+                raise ValueError("expires_at must be later than created_at")
             return ReviewItem(
                 review_id=record["review_id"],
                 user_id=record["user_id"],
                 spawn_id=int(record["spawn_id"]),
                 anime_name=record["anime_name"],
                 candidates=tuple(record["candidates"]),
-                created_at=datetime.fromisoformat(record["created_at"]).astimezone(timezone.utc),
-                expires_at=datetime.fromisoformat(record["expires_at"]).astimezone(timezone.utc),
+                created_at=created_at,
+                expires_at=expires_at,
                 status=ReviewStatus(record["status"]),
                 selected_character=record.get("selected_character"),
             )
