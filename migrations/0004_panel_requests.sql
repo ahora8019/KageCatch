@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS panel_requests (
     panel_message_id INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expires_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL CHECK (expires_at > created_at),
     last_error_code TEXT
 );
 
