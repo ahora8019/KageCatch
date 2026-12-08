@@ -5,9 +5,25 @@ import { enqueuePanelRequest, processPanelQueue, handlePanelCallback, parsePanel
 
 class FakeD1 {
   constructor() { this.rows = new Map(); }
+  async batch(statements) {
+    for (const statement of statements) {
+      const sql = statement.sql || "";
+      for (const row of this.rows.values()) {
+        if (sql.includes("status = 'pending'") && row.status === "processing" && row.attempts < 3) {
+          row.status = "pending"; row.last_error_code = null;
+        } else if (sql.includes("status = 'failed'") && row.status === "processing" && row.attempts >= 3) {
+          row.status = "failed"; row.last_error_code = "delivery_attempts_exhausted";
+        } else if (sql.includes("status = 'expired'") && row.status === "pending") {
+          row.status = "expired";
+        }
+      }
+    }
+    return statements.map(() => ({ meta: { changes: 0 } }));
+  }
   prepare(sql) {
     const db = this;
     return {
+      sql,
       values: [],
       bind(...values) { this.values = values; return this; },
       async run() {
@@ -334,4 +350,17 @@ test("engine enable callback sends an authenticated Core state change and refres
   assert.match(signedHeaders.get("X-KageCatch-Nonce"), /^[a-f0-9]{32}$/);
   assert.match(edit.payload.text, /حالت: 🟢 روشن/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
+});
+
+
+test("queue recovery requires D1 batch support and does not dispatch when unavailable", async () => {
+  const env = envWithDb();
+  env.KAGECATCH_DB.batch = undefined;
+  const accepted = await enqueuePanelRequest(signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 321 }), env);
+  const requestId = (await accepted.json()).request_id;
+  const sent = [];
+  const result = await processPanelQueue(env, async () => { sent.push(true); return { message_id: 1 }; });
+  assert.deepEqual(result, { processed: 0, error: "recovery_failed" });
+  assert.equal(sent.length, 0);
+  assert.equal(env.db.rows.get(requestId).status, "pending");
 });
