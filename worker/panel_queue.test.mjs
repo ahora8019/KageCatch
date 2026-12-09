@@ -5,6 +5,9 @@ import { enqueuePanelRequest, processPanelQueue, handlePanelCallback, parsePanel
 
 class FakeD1 {
   constructor() { this.rows = new Map(); }
+  async batch(statements) {
+    return Promise.all(statements.map((statement) => statement.run()));
+  }
   prepare(sql) {
     const db = this;
     return {
@@ -334,4 +337,17 @@ test("engine enable callback sends an authenticated Core state change and refres
   assert.match(signedHeaders.get("X-KageCatch-Nonce"), /^[a-f0-9]{32}$/);
   assert.match(edit.payload.text, /حالت: 🟢 روشن/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
+});
+
+
+test("queue recovery fails closed when D1 batch is unavailable", async () => {
+  const env = envWithDb();
+  delete env.KAGECATCH_DB.batch;
+  const sent = [];
+  const result = await processPanelQueue(env, async () => {
+    sent.push(true);
+    return { message_id: 1 };
+  });
+  assert.deepEqual(result, { processed: 0, error: "recovery_failed" });
+  assert.equal(sent.length, 0);
 });
