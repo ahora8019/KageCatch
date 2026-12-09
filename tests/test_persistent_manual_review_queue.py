@@ -147,6 +147,53 @@ class PersistentManualReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         queue = PersistentManualReviewQueue(store=ExpiringStore())
         self.assertEqual(await queue.expire_old_items(), 4)
 
+    async def test_rejects_naive_persisted_timestamp(self):
+        record = {
+            "review_id": "review-1",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T12:00:00",
+            "expires_at": "2026-11-08T12:15:00+00:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        with self.assertRaises(RuntimeError):
+            PersistentManualReviewQueue._deserialize(record)
+
+    async def test_normalizes_aware_persisted_timestamp_to_utc(self):
+        record = {
+            "review_id": "review-1",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T15:00:00+03:00",
+            "expires_at": "2026-11-08T15:15:00+03:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        item = PersistentManualReviewQueue._deserialize(record)
+        self.assertEqual(item.created_at, datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc))
+        self.assertEqual(item.expires_at, datetime(2026, 11, 8, 12, 15, tzinfo=timezone.utc))
+
+    async def test_rejects_non_positive_persisted_expiry_window(self):
+        base = {
+            "review_id": "review-1",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T12:00:00+00:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        for expires_at in ("2026-11-08T12:00:00+00:00", "2026-11-08T11:59:59+00:00"):
+            with self.subTest(expires_at=expires_at):
+                with self.assertRaises(RuntimeError):
+                    PersistentManualReviewQueue._deserialize({**base, "expires_at": expires_at})
+
 
 if __name__ == "__main__":
     unittest.main()
