@@ -139,6 +139,63 @@ class PersistentManualReviewQueueTests(unittest.IsolatedAsyncioTestCase):
             await queue.enqueue(user_id="12345", spawn_id=1, anime_name="KonoSuba", candidates=tuple(f"C{i}" for i in range(31)))
         self.assertEqual(store.records, {})
 
+    async def test_rejects_naive_persisted_timestamp(self):
+        store = FakeDurableStore()
+        queue = PersistentManualReviewQueue(store=store)
+        record = {
+            "review_id": "review-1",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T12:00:00",
+            "expires_at": "2026-11-08T12:15:00+00:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        store.records[record["review_id"]] = record
+        with self.assertRaises(RuntimeError):
+            await queue.get_pending(user_id="12345")
+
+    async def test_normalizes_aware_persisted_timestamps_to_utc(self):
+        store = FakeDurableStore()
+        queue = PersistentManualReviewQueue(store=store)
+        record = {
+            "review_id": "review-2",
+            "user_id": "12345",
+            "spawn_id": 90,
+            "anime_name": "KonoSuba",
+            "candidates": ["Megumin"],
+            "created_at": "2026-11-08T15:00:00+03:00",
+            "expires_at": "2026-11-08T15:15:00+03:00",
+            "status": "pending",
+            "selected_character": None,
+        }
+        store.records[record["review_id"]] = record
+        items = await queue.get_pending(user_id="12345")
+        self.assertEqual(items[0].created_at, datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc))
+        self.assertEqual(items[0].expires_at, datetime(2026, 11, 8, 12, 15, tzinfo=timezone.utc))
+
+    async def test_rejects_non_positive_persisted_expiry(self):
+        store = FakeDurableStore()
+        queue = PersistentManualReviewQueue(store=store)
+        for expires_at in ("2026-11-08T12:00:00+00:00", "2026-11-08T11:59:00+00:00"):
+            record = {
+                "review_id": "review-expiry",
+                "user_id": "12345",
+                "spawn_id": 90,
+                "anime_name": "KonoSuba",
+                "candidates": ["Megumin"],
+                "created_at": "2026-11-08T12:00:00+00:00",
+                "expires_at": expires_at,
+                "status": "pending",
+                "selected_character": None,
+            }
+            store.records[record["review_id"]] = record
+            with self.assertRaises(RuntimeError):
+                await queue.get_pending(user_id="12345")
+            store.records.clear()
+
     async def test_expiry_delegates_to_durable_store(self):
         class ExpiringStore(FakeDurableStore):
             async def expire(self):
