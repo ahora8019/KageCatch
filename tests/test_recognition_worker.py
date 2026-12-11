@@ -295,6 +295,30 @@ class RecognitionWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(queue.failures, [1])
         self.assertEqual(queue.completions, [1, 2])
 
+
+    async def test_cancellation_does_not_ack_or_retry_claimed_job(self):
+        import asyncio
+
+        class BlockingResolver(FakeResolver):
+            async def resolve(self, metadata):
+                await asyncio.sleep(5)
+                return SimpleNamespace(candidates=("A",))
+
+        queue = FakeQueue(Job())
+        worker = RecognitionWorker(
+            queue=queue, resolver=BlockingResolver(), review_queue=FakeReviewQueue(),
+            worker_id="recognizer", lease_seconds=1,
+        )
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        self.assertEqual(queue.completed, [])
+        self.assertEqual(queue.failed, [])
+        self.assertEqual(queue.quarantined, [])
+
     async def test_empty_queue_is_idle(self):
         worker = RecognitionWorker(queue=FakeQueue(None), resolver=FakeResolver(),
                                    review_queue=FakeReviewQueue(), worker_id="recognizer")
