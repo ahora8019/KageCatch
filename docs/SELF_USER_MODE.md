@@ -89,11 +89,24 @@ This branch adds a fail-closed single-account profile and automated tests for it
 
 
 
+
 ## Telegram-native Self-User interface
 
-The Self-User control surface is entirely inside the Telegram chat. The Worker serves no Mini App or Web App route. The owner dashboard uses inline keyboards, and a persistent reply-keyboard button labelled `پنل` (also available through `/panel`) opens the eight-section category menu.
+The Self-User control surface is entirely inside the Telegram chat. The Worker serves no Mini App or Web App route. A persistent reply-keyboard button labelled `پنل` and the `/panel` command open the KageCatch operations menu.
 
-The dashboard includes start/stop, restart, statistics, refresh, dedicated messenger, account recovery, main menu, channel, and group actions. The category menu includes security, automation, publishing, downloads, appearance, relations, tools, and games, plus help, language, close, and the disabled-until-approved “روشن کردن ۲۰ بخش” action.
+The dashboard uses KageCatch's own operating vocabulary: start/stop observation, account and session management, operation status, connection recovery, and the operations center. Optional messenger, channel, and group links are shown only when their HTTPS URLs are configured; unconfigured promotional buttons are hidden.
+
+The eight native categories are:
+- حساب و نشست
+- سلامت هسته
+- موتور Catch
+- مقصدها و منابع
+- صف بازبینی
+- ایمنی و حریم خصوصی
+- گزارش عملیات
+- تنظیمات و راهنما
+
+Account, health, Catch, target, security, statistics, and settings routes use existing Core/Worker status surfaces. The review queue currently has Core/storage support, but its owner-facing decision interface is not yet connected; the UI reports this limitation instead of pretending the feature is ready.
 
 The optional `SELF_USER_GUIDE_MEDIA_URL` (or legacy `KAGECATCH_PANEL_IMAGE_URL`) may point to an HTTPS image or GIF sent with the `/start` guide. Optional `SELF_USER_MESSENGER_URL`, `SELF_USER_CHANNEL_URL`, and `SELF_USER_GROUP_URL` values configure external HTTPS links.
 
@@ -101,4 +114,4 @@ Phone, OTP, and 2FA authorization remain in the Telegram chat flow backed by the
 
 Inline keyboard styles use Telegram Bot API 9.4's `InlineKeyboardButton.style` values `success`, `danger`, and `primary`. Telegram chooses the actual themed colors; arbitrary pink shades cannot be set on native inline keyboard buttons.
 
-The native category menu follows the KageCatch product domains defined in [PRODUCT_IDENTITY.md](PRODUCT_IDENTITY.md). Each destination must be connected to a real status page or clearly explain its unavailable state. The twenty-section activation control remains disabled until all modules and safety checks are implemented and approved.
+The product's terminology, navigation, visual direction, and interaction rules are defined in [PRODUCT_IDENTITY.md](PRODUCT_IDENTITY.md). Reference screenshots are not copied as a product template.
