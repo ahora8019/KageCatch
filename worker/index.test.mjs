@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -1662,4 +1662,63 @@ test("Catch target list never presents frozen or unimplemented targets as ready"
   assert.match(targets.text, /SenpaiCatcherBot.*غیرفعال/);
   assert.match(targets.text, /HentaCatcherBot.*آماده نیست/);
   assert.match(targets.text, /Character_Catcher_Bot.*آماده نیست/);
+});
+
+
+test("Self-User mode grants only the configured owner and denies invite-based members", () => {
+  assert.equal(resolveRole(1001, "1001", "MEMBER", "active", true), "OWNER");
+  assert.equal(resolveRole(1002, "1001", "MEMBER", "active", true), "DENIED");
+  assert.equal(resolveRole(1002, "1001", "MEMBER", "blocked", true), "BLOCKED");
+  assert.equal(resolveRole(1002, "1001", "DENIED", "active", true), "DENIED");
+});
+
+test("Self-User owner menu omits member, invitation, monitoring and broadcast controls", () => {
+  const callbacks = buildRoleMenu("OWNER", true).inline_keyboard
+    .flat()
+    .map((button) => button.callback_data)
+    .filter(Boolean);
+
+  assert.ok(callbacks.includes("owner:stats"));
+  assert.ok(callbacks.includes("owner:settings"));
+  assert.ok(callbacks.includes("owner:safety"));
+  assert.ok(callbacks.includes("owner:emergency"));
+  assert.ok(!callbacks.includes("owner:members"));
+  assert.ok(!callbacks.includes("owner:invites"));
+  assert.ok(!callbacks.includes("owner:monitor"));
+  assert.ok(!callbacks.includes("owner:broadcast"));
+});
+
+test("Self-User dashboard matches the Telegram-native chat layout without Web Apps", () => {
+  const keyboard = buildSelfUserDashboardKeyboard({
+    SELF_USER_CHANNEL_URL: "https://t.me/example_channel",
+    SELF_USER_GROUP_URL: "https://t.me/example_group",
+  });
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(keyboard.inline_keyboard.length, 6);
+  assert.ok(buttons.some(button => button.callback_data === "catch:on" && button.style === "success"));
+  assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
+  assert.ok(buttons.every(button => !button.web_app));
+  assert.ok(buttons.some(button => button.callback_data === "self:recover"));
+  assert.ok(!buttons.some(button => /members|invites|broadcast|monitor/.test(button.callback_data || "")));
+});
+
+test("KageCatch category menu exposes its own eight operational domains", () => {
+  const keyboard = buildSelfUserCategoriesKeyboard();
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(keyboard.inline_keyboard.length, 5);
+  assert.equal(keyboard.inline_keyboard.slice(0, 4).flat().length, 8);
+  assert.ok(buttons.some(button => button.callback_data === "self:category:health"));
+  assert.ok(buttons.some(button => button.callback_data === "self:category:review"));
+  assert.ok(buttons.some(button => button.callback_data === "self:category:catch"));
+  assert.ok(buttons.every(button => !button.web_app));
+  assert.ok(!buttons.some(button => button.callback_data === "self:enable-all"));
+  assert.ok(buttons.every(button => !/خودکارسازی|انتشار و تبلیغات|بازی‌ها/.test(button.text)));
+  assert.deepEqual(buildSelfUserReplyKeyboard().keyboard, [[{ text: "پنل" }]]);
+});
+
+test("KageCatch dashboard hides optional external links until configured", () => {
+  const buttons = buildSelfUserDashboardKeyboard().inline_keyboard.flat();
+  assert.ok(buttons.every(button => !button.url));
+  assert.ok(buttons.some(button => button.callback_data === "account:open"));
+  assert.ok(!buttons.some(button => button.callback_data === "self:restart"));
 });

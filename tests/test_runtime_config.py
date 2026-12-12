@@ -23,6 +23,7 @@ class RuntimeConfigurationTests(unittest.TestCase):
             "telegram_api_hash_configured": True,
             "session_encryption_key_configured": True,
             "session_store_url_configured": False,
+            "self_user_mode_enabled": False,
             "telethon_available": importlib.util.find_spec("telethon") is not None,
         })
         self.assertNotIn("private-core-secret-value", repr(report))
@@ -39,15 +40,21 @@ class RuntimeConfigurationTests(unittest.TestCase):
             "telegram_api_hash_configured": False,
             "session_encryption_key_configured": False,
             "session_store_url_configured": False,
+            "self_user_mode_enabled": False,
             "telethon_available": importlib.util.find_spec("telethon") is not None,
         })
 
     def test_configuration_report_marks_d1_session_store_url_without_exposing_it(self):
-        with patch.dict(os.environ, {"KAGECATCH_SESSION_STORE_URL": "https://private-worker.example"}, clear=True):
+        with patch.dict(os.environ, {
+            "KAGECATCH_SESSION_STORE_URL": "https://private-worker.example",
+            "KAGECATCH_SELF_USER_TELEGRAM_ID": "123456789",
+        }, clear=True):
             report = _configuration_presence()
 
         self.assertTrue(report["session_store_url_configured"])
+        self.assertTrue(report["self_user_mode_enabled"])
         self.assertNotIn("private-worker.example", repr(report))
+        self.assertNotIn("123456789", repr(report))
 
 
 if __name__ == "__main__":

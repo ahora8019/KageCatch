@@ -1,7 +1,7 @@
 """Authenticated HTTP boundary between the Cloudflare Worker and Python Core.
 
-Account identifiers are derived by the Worker from verified Telegram Mini App
-initData and sent over HMAC-authenticated internal requests. Login codes and
+Account identifiers are derived by the Worker from the authenticated Telegram
+webhook identity and sent over HMAC-authenticated internal requests. Login codes and
 2FA passwords are accepted only on these signed, non-logged request paths;
 raw session material is never accepted from or returned to the Worker.
 """
@@ -72,11 +72,41 @@ class InMemoryNonceStore:
 
 
 
-def _configuration_presence(core_secret: str | None = None) -> dict[str, bool]:
+def _validate_self_user_telegram_id(value: str | None) -> str | None:
+    """Normalize the optional single-account Self-User restriction."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(
+            "KAGECATCH_SELF_USER_TELEGRAM_ID must be a positive Telegram user ID"
+        )
+    if not value.strip():
+        return None
+    normalized = value.strip()
+    if (
+        not re.fullmatch(r"[1-9][0-9]{0,15}", normalized)
+        or int(normalized) > (2**52 - 1)
+    ):
+        raise ValueError(
+            "KAGECATCH_SELF_USER_TELEGRAM_ID must be a positive Telegram user ID"
+        )
+    return normalized
+
+
+def _configuration_presence(
+    core_secret: str | None = None,
+    self_user_telegram_id: str | None = None,
+) -> dict[str, bool]:
     """Return safe configuration presence flags without exposing secret values."""
     secret = core_secret if core_secret is not None else os.getenv("KAGECATCH_CORE_SECRET", "")
+    self_user_id = (
+        self_user_telegram_id
+        if self_user_telegram_id is not None
+        else os.getenv("KAGECATCH_SELF_USER_TELEGRAM_ID", "")
+    )
     return {
         "core_auth_configured": bool(secret),
+        "self_user_mode_enabled": bool(str(self_user_id).strip()),
         "telegram_api_id_configured": bool(os.getenv("KAGECATCH_API_ID")),
         "telegram_api_hash_configured": bool(os.getenv("KAGECATCH_API_HASH")),
         "session_encryption_key_configured": bool(os.getenv("KAGECATCH_FERNET_KEY")),
@@ -115,7 +145,7 @@ def _configured_spawn_recognition():
     return SpawnDetector(adapters=(adapter,)), CharacterResolver()
 
 
-def _configured_runtime():
+def _configured_runtime(*, self_user_telegram_id: str | None = None):
     api_id = os.getenv("KAGECATCH_API_ID")
     api_hash = os.getenv("KAGECATCH_API_HASH")
     fernet_key = os.getenv("KAGECATCH_FERNET_KEY")
@@ -150,6 +180,9 @@ def _configured_runtime():
         session_manager=manager,
         client_factory=factory,
         handler_registrar=selfbot.attach,
+        allowed_user_ids=(
+            {self_user_telegram_id} if self_user_telegram_id is not None else None
+        ),
     )
     runtime._selfbot_controller = selfbot
     runtime._panel_queue_client = panel_queue if panel_requester is not None else None
@@ -175,14 +208,23 @@ def create_app(
     character_resolver=None,
     job_queue=None,
     catch_admission=None,
+    self_user_telegram_id: str | None = None,
 ) -> FastAPI:
+    configured_self_user_id = (
+        self_user_telegram_id
+        if self_user_telegram_id is not None
+        else os.getenv("KAGECATCH_SELF_USER_TELEGRAM_ID", "")
+    )
+    self_user_id = _validate_self_user_telegram_id(configured_self_user_id)
     secret = core_secret if core_secret is not None else os.getenv("KAGECATCH_CORE_SECRET", "")
-    logging.getLogger("kagecatch.core").info("Core configuration presence: %s", _configuration_presence(secret))
+    logging.getLogger("kagecatch.core").info("Core configuration presence: %s", _configuration_presence(secret, self_user_id))
     if secret and len(secret.encode("utf-8")) < 32:
         raise ValueError("KAGECATCH_CORE_SECRET must contain at least 32 bytes")
 
     if runtime is None and session_manager is None:
-        configured_manager, configured_runtime, configured_auth_flow = _configured_runtime()
+        configured_manager, configured_runtime, configured_auth_flow = _configured_runtime(
+            self_user_telegram_id=self_user_id
+        )
         session_manager = configured_manager
         runtime = configured_runtime
         auth_flow = configured_auth_flow
@@ -248,6 +290,17 @@ def create_app(
         expected = hmac.new(secret.encode("utf-8"), signing_text.encode("utf-8"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, supplied):
             raise HTTPException(status_code=401, detail="invalid_signature")
+        account_match = re.match(
+            r"^/v1/accounts/([0-9]+)(?:/|$)", request.url.path
+        )
+        if (
+            self_user_id is not None
+            and account_match is not None
+            and account_match.group(1) != self_user_id
+        ):
+            raise HTTPException(
+                status_code=403, detail="self_user_account_mismatch"
+            )
         if not await replay_guard.claim(nonce, now + 120):
             raise HTTPException(status_code=409, detail="request_replayed")
 

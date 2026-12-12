@@ -169,7 +169,12 @@ export async function telegramApi(env, method, payload = {}) {
   return result.result;
 }
 
-export function buildRoleMenu(role = "MEMBER") {
+export function buildRoleMenu(role = "MEMBER", selfUserMode = false) {
+  if (role === "OWNER" && selfUserMode) return { inline_keyboard: [
+    [{ text: "📊 وضعیت من", callback_data: "owner:stats" }],
+    [{ text: "⚙️ تنظیمات", callback_data: "owner:settings" }, { text: "🛡️ ایمنی بات", callback_data: "owner:safety" }],
+    [{ text: "🛑 توقف اضطراری", callback_data: "owner:emergency" }],
+  ] };
   if (role === "OWNER") return { inline_keyboard: [
     [{ text: "📊 نمای کلی", callback_data: "owner:stats" }, { text: "👁️ نظارت", callback_data: "owner:monitor" }],
     [{ text: "👥 اعضا", callback_data: "owner:members" }, { text: "🎟️ دعوت‌ها", callback_data: "owner:invites" }],
@@ -184,16 +189,79 @@ export function buildRoleMenu(role = "MEMBER") {
 
 export function buildMainMenu() { return buildRoleMenu("MEMBER"); }
 
-export function buildStartMenu(role = "MEMBER") {
-  return buildRoleMenu(role);
+export function buildStartMenu(role = "MEMBER", selfUserMode = false) {
+  return buildRoleMenu(role, selfUserMode);
 }
 
-export function resolveRole(userId, ownerTelegramId, storedRole = "DENIED", status = "active") {
+export function resolveRole(userId, ownerTelegramId, storedRole = "DENIED", status = "active", selfUserMode = false) {
   if (status === "blocked") return "BLOCKED";
   if (!Number.isSafeInteger(userId)) return "DENIED";
   if (/^\d+$/.test(String(ownerTelegramId || "")) && String(userId) === String(ownerTelegramId)) return "OWNER";
+  if (selfUserMode) return "DENIED";
   return storedRole === "MEMBER" ? "MEMBER" : "DENIED";
 }
+
+export function buildSelfUserDashboardKeyboard(env = {}) {
+  const link = (value) => {
+    if (typeof value !== "string") return null;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" ? url.href : null;
+    } catch { return null; }
+  };
+  const messenger = link(env.SELF_USER_MESSENGER_URL);
+  const channel = link(env.SELF_USER_CHANNEL_URL);
+  const group = link(env.SELF_USER_GROUP_URL);
+  const rows = [
+    [
+      { text: "شروع پایش ⏻", callback_data: "catch:on", style: "success" },
+      { text: "توقف پایش ⏻", callback_data: "catch:off", style: "danger" },
+    ],
+    [{ text: "حساب و نشست ◈", callback_data: "account:open" }],
+    [
+      { text: "وضعیت عملیات ▤", callback_data: "self:stats", style: "primary" },
+      { text: "بروزرسانی ⟳", callback_data: "self:refresh" },
+    ],
+  ];
+  if (messenger) rows.push([{ text: "پیام‌رسان اختصاصی", url: messenger }]);
+  rows.push([{ text: "بازیابی اتصال ↻", callback_data: "self:recover" }]);
+  const links = [{ text: "مرکز عملیات ◈", callback_data: "menu:main" }];
+  if (channel) links.push({ text: "کانال", url: channel });
+  if (group) links.push({ text: "گروه", url: group });
+  rows.push(links);
+  return { inline_keyboard: rows };
+}
+
+export function buildSelfUserCategoriesKeyboard() {
+  // KageCatch's own product map: each destination names a real system domain,
+  // not a generic automation-bot feature catalogue.
+  const categories = [
+    ["حساب و نشست ◈", "self:category:account"],
+    ["سلامت هسته ⌁", "self:category:health"],
+    ["موتور Catch 🎯", "self:category:catch"],
+    ["مقصدها و منابع ⛭", "self:category:targets"],
+    ["صف بازبینی ◷", "self:category:review"],
+    ["ایمنی و حریم خصوصی ◇", "self:category:security"],
+    ["گزارش عملیات ▤", "self:category:stats"],
+    ["تنظیمات و راهنما ⚙", "self:category:settings"],
+  ];
+  return { inline_keyboard: [
+    [ { text: categories[0][0], callback_data: categories[0][1], style: "primary" }, { text: categories[1][0], callback_data: categories[1][1], style: "primary" } ],
+    [ { text: categories[2][0], callback_data: categories[2][1], style: "primary" }, { text: categories[3][0], callback_data: categories[3][1], style: "primary" } ],
+    [ { text: categories[4][0], callback_data: categories[4][1], style: "primary" }, { text: categories[5][0], callback_data: categories[5][1], style: "primary" } ],
+    [ { text: categories[6][0], callback_data: categories[6][1], style: "primary" }, { text: categories[7][0], callback_data: categories[7][1], style: "primary" } ],
+    [
+      { text: "راهنما", callback_data: "self:help" },
+      { text: "زبان", callback_data: "self:language" },
+      { text: "بستن", callback_data: "self:close" },
+    ],
+  ] };
+}
+
+export function buildSelfUserReplyKeyboard() {
+  return { keyboard: [[{ text: "پنل" }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: "یک دستور یا پیام بفرستید…" };
+}
+
 const BACK_MENU = { inline_keyboard: [[{ text: "⬅️ منوی اصلی", callback_data: "menu:main" }]] };
 
 export function resolveCallback(data) {
@@ -216,7 +284,7 @@ export function resolveCallback(data) {
       return { text: "👤 حساب‌های متصل\n\nبرای اضافه کردن حساب، از گزینهٔ «اتصال حساب» استفاده کن.", keyboard: BACK_MENU };
     case "catch:open":
       return {
-        text: "🌸 KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور شکار\n🔴 اجرای خودکار: خاموش\n🟡 تشخیص Spawn: محدود\n🟡 تشخیص هویت کاراکتر: تکمیل نشده\n🟢 سهمیه و ضدتکرار: پیاده‌سازی شده\n🟡 بازبینی انسانی: مسیر پایه موجود\n🔒 ارسال فرمان: قفل\n━━━━━━━━━━━━━━━━━━\nهنوز آمادهٔ شکار واقعی نیستیم؛ موتور Catch ساخته شده، اما تا تکمیل تشخیص کاراکتر و تأیید پاسخ مقصد، هیچ فرمانی ارسال نمی‌شود.",
+        text: "◈ KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور شکار\n🔴 اجرای خودکار: خاموش\n🟡 تشخیص Spawn: محدود\n🟡 تشخیص هویت کاراکتر: تکمیل نشده\n🟢 سهمیه و ضدتکرار: پیاده‌سازی شده\n🟡 بازبینی انسانی: مسیر پایه موجود\n🔒 ارسال فرمان: قفل\n━━━━━━━━━━━━━━━━━━\nهنوز آمادهٔ شکار واقعی نیستیم؛ موتور Catch ساخته شده، اما تا تکمیل تشخیص کاراکتر و تأیید پاسخ مقصد، هیچ فرمانی ارسال نمی‌شود.",
         keyboard: { inline_keyboard: [
           [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
           [{ text: "🤖 مقصدهای Catch", callback_data: "catch:targets" }, { text: "📋 فهرست بات‌ها", callback_data: "bots:open" }],
@@ -270,7 +338,7 @@ export function resolveCallback(data) {
         keyboard: BACK_MENU,
       };
     case "menu:main":
-      return { text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:", keyboard: buildStartMenu() };
+      return { text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:", keyboard: buildStartMenu() };
     default:
       return { text: "این گزینه معتبر نیست. منوی اصلی را دوباره باز کن.", keyboard: BACK_MENU, alert: true };
   }
@@ -280,13 +348,13 @@ export function commandReply(text) {
   const command = (text || "").trim().split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start") {
     return {
-      text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
+      text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
       reply_markup: buildStartMenu(),
     };
   }
   if (command === "/panel") {
     return {
-      text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
+      text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
       reply_markup: buildMainMenu(),
     };
   }
@@ -682,6 +750,23 @@ function activityLabel(action) {
 
 async function handleOwnerCallback(callback, env) {
   const data = callback.data || '';
+  if (env.SELF_USER_MODE === "true") {
+    const multiUserOnly = data === "owner:monitor"
+      || data.startsWith("owner:monitor:user:")
+      || data === "owner:members"
+      || data === "owner:invites"
+      || data.startsWith("owner:invite:")
+      || data === "owner:broadcast"
+      || data.startsWith("owner:broadcast:")
+      || data.startsWith("owner:block:")
+      || data.startsWith("owner:unblock:");
+    if (multiUserOnly) {
+      return {
+        text: "این قابلیت در نسخهٔ Self-User غیرفعال است؛ این نصب فقط برای یک حساب مالک پیکربندی شده.",
+        keyboard: BACK_MENU,
+      };
+    }
+  }
   if (data === "owner:safety") {
     try {
       const snapshot = await getTelegramSafetySnapshot(env.KAGECATCH_DB);
@@ -871,9 +956,9 @@ async function handleCallback(callback, env) {
     return;
   }
   const actor = await getTelegramUser(env, callback.from.id);
-  const role = resolveRole(callback.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status);
+  const role = resolveRole(callback.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
   if (role === 'BLOCKED' || role === 'DENIED') {
-    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ دسترسی شما مجاز نیست.", show_alert: true });
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ Access Denied · دسترسی مجاز نیست.", show_alert: true });
     return;
   }
   if (callback.data?.startsWith('owner:') && role !== 'OWNER') {
@@ -938,12 +1023,110 @@ async function handleCallback(callback, env) {
       return;
     }
   }
+
+  // Self-User controls are owner-only and never expose multi-user administration.
+  if (env.SELF_USER_MODE === "true" && role === "OWNER") {
+    let actionResult = null;
+    if (callback.data === "catch:on") {
+      if (env.SELF_USER_CATCH_ENABLE_APPROVED !== "true") {
+        await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "روشن‌کردن موتور تا تأیید ایمنی قفل است.", show_alert: true });
+        return;
+      }
+      actionResult = await coreRequest(env, "PUT", "/v1/accounts/" + callback.from.id + "/catch", { enabled: true });
+    } else if (callback.data === "catch:off") {
+      actionResult = await coreRequest(env, "PUT", "/v1/accounts/" + callback.from.id + "/catch", { enabled: false });
+    } else if (callback.data === "self:restart" || callback.data === "self:recover") {
+      actionResult = await coreRequest(env, "POST", "/v1/accounts/" + callback.from.id + "/reconnect");
+    } else if (callback.data === "self:stats" || callback.data === "self:refresh") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      const dashboard = await buildMainDashboard(env, callback.from, role, true);
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: dashboard.text, reply_markup: dashboard.reply_markup,
+      });
+      return;
+    } else if (callback.data === "menu:main") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: "◈ KAGECATCH | مرکز عملیات\n\nحوزهٔ موردنظر را انتخاب کن:",
+        reply_markup: buildSelfUserCategoriesKeyboard(),
+      });
+      return;
+    } else if (callback.data.startsWith("self:category:")) {
+      const category = callback.data.slice("self:category:".length);
+      const routes = {
+        account: "account:open",
+        health: null,
+        catch: "catch:open",
+        targets: "bots:open",
+        review: null,
+        security: "security:open",
+        stats: "stats:open",
+        settings: "settings:open",
+      };
+      if (!(category in routes)) {
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "بخش نامعتبر است.", show_alert: true }); } catch {}
+        return;
+      }
+      if (category === "review") {
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "صف بازبینی در Core موجود است؛ رابط مرور و تصمیم‌گیری مالک هنوز به پنل متصل نشده است.", show_alert: true }); } catch {}
+        return;
+      }
+      if (category === "health") {
+        const health = await coreRequest(env, "GET", "/v1/health");
+        const coreReady = health.status >= 200 && health.status < 300;
+        const healthText = [
+          "◈ KAGECATCH / سلامت هسته",
+          "━━━━━━━━━━━━━━━━━━",
+          "Cloudflare Worker: 🟢 دریافت و پردازش درخواست فعال",
+          "Python Core: " + (coreReady ? "🟢 پاسخ‌گو" : "🔴 در دسترس نیست"),
+          "جزئیات: " + (coreReady ? "پاسخ سلامت معتبر دریافت شد." : "اتصال یا احراز هویت Core نیازمند بررسی است."),
+          "━━━━━━━━━━━━━━━━━━",
+          "سلامت سرویس به معنی آماده‌بودن موتور Catch یا مجازبودن اجرای فرمان نیست.",
+        ].join("\n");
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+        await telegramApi(env, "editMessageText", {
+          chat_id: chat.id, message_id: callback.message.message_id,
+          text: healthText, reply_markup: BACK_MENU,
+        });
+        return;
+      }
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      const page = resolveCallback(routes[category]);
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: page.text, reply_markup: page.keyboard,
+      });
+      return;
+    } else if (["self:help", "self:language", "self:close"].includes(callback.data)) {
+      const messages = { "self:help": "برای بازگشت به منو، دکمهٔ پنل یا /panel را بفرست.", "self:language": "فعلاً زبان فارسی فعال است.", "self:close": "برای بستن منو از دکمهٔ بستن استفاده کن." };
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: messages[callback.data], show_alert: true }); } catch {}
+      return;
+    } else if (["self:messenger", "self:channel", "self:group"].includes(callback.data)) {
+      const label = callback.data === "self:messenger" ? "پیام‌رسان اختصاصی" : callback.data === "self:channel" ? "کانال" : "گروه";
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: label + " هنوز پیکربندی نشده است.", show_alert: true }); } catch {}
+      return;
+    }
+    if (actionResult) {
+      const ok = actionResult.status >= 200 && actionResult.status < 300;
+      const message = ok ? "درخواست انجام شد." : actionResult.data?.detail || actionResult.data?.error || "درخواست انجام نشد.";
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: message, show_alert: !ok }); } catch {}
+      const dashboard = await buildMainDashboard(env, callback.from, role, true);
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: dashboard.text, reply_markup: dashboard.reply_markup,
+      });
+      return;
+    }
+  }
+
   // Acknowledge before Core/Durable Object work so Telegram does not time out long monitoring callbacks.
   try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
   try { await registryRequest(env, '/activity/record', { telegramUserId: callback.from.id, action: callback.data || 'message', firstName: callback.from.first_name, username: callback.from.username }); } catch {}
   let result;
   if (callback.data === "home:admin" && role === "OWNER") {
-    result = { text: "👑 پنل مدیریت KageCatch\n\nبخش مدیریتی موردنظرت را انتخاب کن:", keyboard: buildRoleMenu("OWNER") };
+    result = { text: "👑 پنل مدیریت KageCatch\n\nبخش مدیریتی موردنظرت را انتخاب کن:", keyboard: buildRoleMenu("OWNER", env.SELF_USER_MODE === "true") };
   } else if (callback.data === "home:status") {
     result = { text: "📊 وضعیت KageCatch\n\nControl Worker: فعال\nPython Core: متصل نیست\nاتصال حساب: هنوز فعال نشده\nاجرای Catch: غیرفعال", keyboard: { inline_keyboard: [[{ text: "⬅️ منوی شروع", callback_data: "menu:main" }]] } };
   } else if (callback.data === "home:help") {
@@ -953,12 +1136,12 @@ async function handleCallback(callback, env) {
   } else {
     result = resolveCallback(callback.data);
     if (callback.data === "menu:main") {
-      result = { text: "🌸 خوش آمدی به KageCatch\n\nبرای ادامه یکی از گزینه‌ها را انتخاب کن:", keyboard: buildStartMenu(role) };
+      result = { text: "◈ خوش آمدی به KageCatch\n\nبرای ادامه یکی از گزینه‌ها را انتخاب کن:", keyboard: buildStartMenu(role, env.SELF_USER_MODE === "true") };
     }
   }
   if (callback.data === 'account:connect') {
     await authStateRequest(env, callback.from.id, "set", { stage: "phone", expiresAt: Date.now() + 300000 });
-    result = { text: "🌸 اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست.\nنمونه: +98912…\n\n⏳ این درخواست ۵ دقیقه اعتبار داره.", keyboard: BACK_MENU };
+    result = { text: "◈ اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست.\nنمونه: +98912…\n\n⏳ این درخواست ۵ دقیقه اعتبار داره.", keyboard: BACK_MENU };
   }
   if (result.alert) {
     // The callback was already acknowledged; the message itself carries the validation notice.
@@ -982,7 +1165,36 @@ function logWebhookFailure(stage, updateId, error) {
   }));
 }
 
-async function buildMainDashboard(env, telegramUser, role) {
+async function buildMainDashboard(env, telegramUser, role, selfUserMode = false) {
+  if (selfUserMode) {
+    const userId = String(telegramUser?.id || "");
+    const [account, health] = await Promise.all([
+      coreRequest(env, "GET", "/v1/accounts/" + userId),
+      coreRequest(env, "GET", "/v1/health"),
+    ]);
+    const connected = account.status >= 200 && account.status < 300 && account.data?.connected === true;
+    let catchState = { enabled: false, execution_ready: false };
+    if (connected) {
+      const current = await coreRequest(env, "GET", "/v1/accounts/" + userId + "/catch");
+      if (current.status >= 200 && current.status < 300) catchState = current.data;
+    }
+    const coreStatus = health.status >= 200 && health.status < 300 ? "🟢 آنلاین" : "🔴 در دسترس نیست";
+    const modeStatus = catchState.enabled ? "🟢 روشن" : "🔴 خاموش";
+    const execution = catchState.execution_ready ? "آماده" : "قفل ایمنی فعال";
+    return {
+      text: [
+        "◈ KAGECATCH | مرکز عملیات",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "وضعیت: " + (connected ? "🟢 حساب متصل" : "🔴 حساب متصل نیست"),
+        "هستهٔ Python: " + coreStatus,
+        "حالت Catch: " + modeStatus,
+        "آمادگی اجرا: " + execution,
+        "━━━━━━━━━━━━━━━━━━━━",
+        "برای مدیریت بخش‌ها، دکمهٔ «پنل» یا /panel را بزن.",
+      ].join("\n"),
+      reply_markup: buildSelfUserDashboardKeyboard(env),
+    };
+  }
   const displayName = String(telegramUser?.first_name || telegramUser?.username || "کاربر").trim().slice(0, 64);
   let coreStatus = "نامشخص";
   if (env.CORE_API_URL && env.CORE_API_SECRET) {
@@ -992,7 +1204,7 @@ async function buildMainDashboard(env, telegramUser, role) {
   }
   return {
     text: [
-      "🌸 KAGECATCH | داشبورد",
+      "◈ KAGECATCH | داشبورد",
       "━━━━━━━━━━━━━━━━━━━━",
       `👤 کاربر: ${displayName}`,
       "🟢 هستهٔ کنترل: آنلاین",
@@ -1002,8 +1214,32 @@ async function buildMainDashboard(env, telegramUser, role) {
       "━━━━━━━━━━━━━━━━━━━━",
       "یک گزینه را انتخاب کن:",
     ].join("\n"),
-    reply_markup: buildRoleMenu(role),
+    reply_markup: buildRoleMenu(role, selfUserMode),
   };
+}
+
+async function sendSelfUserGuide(env, chatId) {
+  const configured = env.SELF_USER_GUIDE_MEDIA_URL || env.KAGECATCH_PANEL_IMAGE_URL || "";
+  let mediaUrl = null;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol === "https:") mediaUrl = parsed.href;
+  } catch {}
+  const caption = "📱 پنل شخصی KageCatch\n\nبرای بازکردن پنل، دکمهٔ «پنل» را بزن یا دستور /panel را بفرست.";
+  if (!mediaUrl) {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: caption });
+    return;
+  }
+  const isGif = new URL(mediaUrl).pathname.toLowerCase().endsWith(".gif");
+  try {
+    await telegramApi(env, isGif ? "sendAnimation" : "sendPhoto", {
+      chat_id: chatId,
+      [isGif ? "animation" : "photo"]: mediaUrl,
+      caption,
+    });
+  } catch {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: caption });
+  }
 }
 
 async function handleWebhook(request, env) {
@@ -1033,13 +1269,13 @@ async function handleWebhook(request, env) {
   const message = update.message;
   if (message && message.chat?.type === "private" && Number.isSafeInteger(message.chat.id) && typeof message.text === "string" && Number.isSafeInteger(message.from?.id)) {
     const command = message.text.trim().split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
-    if (command === "/start" || command === "/panel") {
+    if (command === "/start" || command === "/panel" || message.text.trim() === "پنل") {
       try {
         let actor = await getTelegramUser(env, message.from.id);
         const startPayload = message.text.trim().split(/\s+/, 2)[1] || '';
         if (String(message.from.id) === String(env.OWNER_TELEGRAM_ID || '') && /^\\d+$/.test(String(env.OWNER_TELEGRAM_ID || ''))) {
           actor = await registryRequest(env, '/register', { telegramUserId: message.from.id, ownerTelegramId: env.OWNER_TELEGRAM_ID });
-        } else if (!actor && command === '/start' && startPayload.startsWith('inv_')) {
+        } else if (env.SELF_USER_MODE !== "true" && !actor && command === '/start' && startPayload.startsWith('inv_')) {
           try {
             const redemption = await registryRequest(env, '/invite/consume', { telegramUserId: message.from.id, token: startPayload.slice(4) });
             actor = redemption.user;
@@ -1047,12 +1283,24 @@ async function handleWebhook(request, env) {
             if (error.status !== 410 && error.status !== 403) throw error;
           }
         }
-        const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status);
+        const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
         if (actor && role !== 'DENIED' && role !== 'BLOCKED') { try { await registryRequest(env, '/activity/record', { telegramUserId: message.from.id, action: command === '/panel' ? 'panel' : 'start', firstName: message.from.first_name, username: message.from.username }); } catch {} }
-        const reply = role === 'BLOCKED' || role === 'DENIED'
-          ? { text: actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
-          : await buildMainDashboard(env, message.from, role);
+        const denied = role === 'BLOCKED' || role === 'DENIED';
+        const panelRequested = command === "/panel" || message.text.trim() === "پنل";
+        const reply = denied
+          ? { text: env.SELF_USER_MODE === "true" ? "⛔ Access Denied · این پنل فقط برای مالک پیکربندی‌شده است." : actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
+          : env.SELF_USER_MODE === "true" && role === "OWNER" && panelRequested
+            ? { text: "◈ KAGECATCH | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:", reply_markup: buildSelfUserCategoriesKeyboard() }
+            : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
+        if (env.SELF_USER_MODE === "true" && role === "OWNER") {
+          if (command === "/start") await sendSelfUserGuide(env, message.chat.id);
+          await telegramApi(env, "sendMessage", {
+            chat_id: message.chat.id,
+            text: "برای بازکردن منوی دسته‌بندی، دکمهٔ «پنل» را بزن.",
+            reply_markup: buildSelfUserReplyKeyboard(),
+          });
+        }
       } catch (error) {
         logWebhookFailure("start", update.update_id, error);
         return new Response("User registry unavailable", { status: 503 });
@@ -1060,7 +1308,7 @@ async function handleWebhook(request, env) {
       return new Response("OK", { status: 200 });
     }
     const actor = await getTelegramUser(env, message.from.id);
-    const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status);
+    const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
     if (role === 'BLOCKED' || role === 'DENIED') {
       await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "⛔ ابتدا باید دسترسی شما توسط Owner فعال شود." });
       return new Response("OK", { status: 200 });
@@ -1153,7 +1401,7 @@ async function handleWebhook(request, env) {
       return new Response("OK", { status: 200 });
     }
     if (command === "/admin") {
-      await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "👑 پنل مدیریت KageCatch", reply_markup: buildRoleMenu("OWNER") });
+      await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "👑 پنل مدیریت KageCatch", reply_markup: buildRoleMenu("OWNER", env.SELF_USER_MODE === "true") });
       return new Response("OK", { status: 200 });
     }
     if (command === "/status" && role === "MEMBER") {
@@ -1162,7 +1410,7 @@ async function handleWebhook(request, env) {
     }
     const reply = commandReply(message.text);
     if (reply) {
-      try { await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply, ...(command === "/status" || command === "/help" ? { reply_markup: buildRoleMenu(role) } : {}) }); }
+      try { await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply, ...(command === "/status" || command === "/help" ? { reply_markup: buildRoleMenu(role, env.SELF_USER_MODE === "true") } : {}) }); }
       catch { return new Response("Telegram delivery failed", { status: 502 }); }
     }
   }

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kagecatch"
 version = "0.1.0"
-description = "Multi-user Telegram character catch orchestration core"
+description = "Telegram-native signal recognition, human review, and safety-gated execution core"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=42,<47"]
 

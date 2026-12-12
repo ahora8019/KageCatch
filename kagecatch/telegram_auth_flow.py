@@ -6,6 +6,7 @@ persisted by SessionManager. Login codes and 2FA passwords are never stored.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import time
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ class _PendingAuthorization:
     expires_at: float
     attempts: int = 0
     session_authorized: bool = False
+    password_required: bool = False
 
 
 class TelegramAuthorizationFlow:
@@ -50,11 +52,18 @@ class TelegramAuthorizationFlow:
         self._locks_guard = asyncio.Lock()
 
     def _new_client(self, session_string: str = ""):
+        # Decide compatibility from the callable signature, not by catching a
+        # TypeError raised inside the factory. Retrying a broken constructor
+        # without its session can silently create a fresh, unauthenticated client.
         try:
+            signature = inspect.signature(self._client_factory)
+        except (TypeError, ValueError):
             return self._client_factory(session_string)
+        try:
+            signature.bind(session_string)
         except TypeError:
-            # Backward-compatible for injected test factories that take no args.
             return self._client_factory()
+        return self._client_factory(session_string)
 
     async def _persist(self, user_id: str, pending: _PendingAuthorization) -> None:
         session_string = pending.client.session.save()
@@ -70,6 +79,7 @@ class TelegramAuthorizationFlow:
                 "expires_at": pending.expires_at,
                 "attempts": pending.attempts,
                 "session_authorized": pending.session_authorized,
+                "password_required": pending.password_required,
             },
         )
 
@@ -86,6 +96,7 @@ class TelegramAuthorizationFlow:
             expires_at = float(payload["expires_at"])
             attempts = int(payload.get("attempts", 0))
             session_authorized = payload.get("session_authorized", False)
+            password_required = payload.get("password_required", False)
             if (
                 not isinstance(phone, str)
                 or not re.fullmatch(r"\+[1-9]\d{7,14}", phone)
@@ -95,6 +106,7 @@ class TelegramAuthorizationFlow:
                 or not session_string
                 or attempts < 0
                 or not isinstance(session_authorized, bool)
+                or not isinstance(password_required, bool)
             ):
                 raise ValueError
         except (KeyError, TypeError, ValueError) as exc:
@@ -124,7 +136,8 @@ class TelegramAuthorizationFlow:
             raise
 
         pending = _PendingAuthorization(
-            client, phone, phone_hash, expires_at, attempts, session_authorized
+            client, phone, phone_hash, expires_at, attempts, session_authorized,
+            password_required,
         )
         self._pending[user_id] = pending
         return pending
@@ -189,6 +202,7 @@ class TelegramAuthorizationFlow:
                     phone_code_hash=pending.phone_code_hash,
                 )
             except SessionPasswordNeededError:
+                pending.password_required = True
                 await self._persist(user_id, pending)
                 return "password_required"
             except Exception:
@@ -228,6 +242,7 @@ class TelegramAuthorizationFlow:
                 "status": "pending",
                 "expires_in": max(0, int(pending.expires_at - self._clock())),
                 "attempts_remaining": max(0, self._max_attempts - pending.attempts),
+                "stage": "password" if pending.password_required else "code",
             }
 
     async def cancel(self, *, user_id: str) -> str:
@@ -267,18 +282,42 @@ class TelegramAuthorizationFlow:
     async def _complete(
         self, user_id: str, pending: _PendingAuthorization
     ) -> str:
-        if not await pending.client.is_user_authorized():
-            await self._discard(user_id)
-            raise PermissionError("Telegram did not authorize this account")
         pending.session_authorized = True
         return await self._persist_authorized_session(user_id, pending)
+
+    async def _assert_account_identity(
+        self, user_id: str, pending: _PendingAuthorization
+    ) -> None:
+        if not await pending.client.is_user_authorized():
+            raise PermissionError("Telegram did not authorize this account")
+
+        get_me = getattr(pending.client, "get_me", None)
+        if not callable(get_me):
+            raise PermissionError("Telegram account identity cannot be verified")
+
+        account = await get_me()
+        account_id = getattr(account, "id", None)
+        if type(account_id) is not int or account_id != int(user_id):
+            raise PermissionError(
+                "connected Telegram account does not match the requesting user"
+            )
 
     async def _persist_authorized_session(
         self, user_id: str, pending: _PendingAuthorization
     ) -> str:
-        if not await pending.client.is_user_authorized():
+        try:
+            await self._assert_account_identity(user_id, pending)
+        except PermissionError:
             await self._discard(user_id)
-            raise PermissionError("Telegram did not authorize this account")
+            raise
+        except Exception:
+            # If Telegram temporarily cannot return the account identity, keep
+            # only the encrypted short-lived checkpoint and retry verification.
+            try:
+                await self._persist(user_id, pending)
+            except Exception:
+                pass
+            return "persistence_pending"
 
         session_string = pending.client.session.save()
         if not isinstance(session_string, str) or not session_string:
@@ -318,5 +357,9 @@ class TelegramAuthorizationFlow:
 
     @staticmethod
     def _validate_user(user_id: str) -> None:
-        if not isinstance(user_id, str) or not user_id or len(user_id) > 128:
-            raise ValueError("valid user_id is required")
+        if (
+            not isinstance(user_id, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,15}", user_id)
+            or int(user_id) > (2**52 - 1)
+        ):
+            raise ValueError("user_id must be a positive canonical Telegram user ID")
