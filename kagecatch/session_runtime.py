@@ -6,6 +6,7 @@ were previously authorized and stored through SessionManager.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Callable, Protocol
 
 from .session_manager import SessionManager
@@ -38,6 +39,13 @@ class SessionRuntime:
         if self._allowed_user_ids is not None:
             for allowed_user_id in self._allowed_user_ids:
                 SessionManager._validate_user(allowed_user_id)
+                if (
+                    not re.fullmatch(r"[1-9][0-9]{0,15}", allowed_user_id)
+                    or int(allowed_user_id) > (2**52 - 1)
+                ):
+                    raise ValueError(
+                        "Self-User allowlist entries must be canonical Telegram user IDs"
+                    )
         self._clients: dict[str, RuntimeClient] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._locks_guard = asyncio.Lock()
@@ -69,6 +77,18 @@ class SessionRuntime:
                 await client.connect()
                 if not await client.is_user_authorized():
                     raise PermissionError("stored Telegram session is no longer authorized")
+                if self._allowed_user_ids is not None:
+                    get_me = getattr(client, "get_me", None)
+                    if not callable(get_me):
+                        raise PermissionError(
+                            "stored Telegram session identity cannot be verified"
+                        )
+                    account = await get_me()
+                    account_id = getattr(account, "id", None)
+                    if type(account_id) is not int or account_id != int(user_id):
+                        raise PermissionError(
+                            "stored Telegram account does not match the Self-User identity"
+                        )
                 if self._handler_registrar is not None:
                     await self._handler_registrar(client, user_id)
             except Exception:
