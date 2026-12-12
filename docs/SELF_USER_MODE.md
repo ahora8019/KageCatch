@@ -88,30 +88,17 @@ The Worker variable is set in the Cloudflare Worker environment as `SELF_USER_MO
 This branch adds a fail-closed single-account profile and automated tests for its identity boundaries. It is a Self-User implementation increment, not a claim that all KageCatch components are production-ready or that version 1.0.0 has been released.
 
 
-## Persian Self-User chat dashboard and Mini App
 
-The Worker serves the dark Persian RTL Mini App at `/miniapp` and its same-origin API at `POST /miniapp/api`. The chat dashboard is owner-only and includes the following optional Worker variables:
+## Telegram-native Self-User interface
 
-| Variable | Purpose |
-|---|---|
-| `SELF_USER_MINIAPP_URL` | Public HTTPS URL ending in `/miniapp`; used by the Telegram Web App button |
-| `SELF_USER_GUIDE_MEDIA_URL` | Optional HTTPS image or GIF shown with the short panel guide |
-| `SELF_USER_MESSENGER_URL` | Optional HTTPS link for the dedicated messenger |
-| `SELF_USER_CHANNEL_URL` | Optional HTTPS channel link |
-| `SELF_USER_GROUP_URL` | Optional HTTPS group link |
-| `SELF_USER_CATCH_ENABLE_APPROVED` | Must remain unset/false until Catch execution is separately approved |
+The Self-User control surface is entirely inside the Telegram chat. The Worker serves no Mini App or Web App route. The owner dashboard uses inline keyboards, and a persistent reply-keyboard button labelled `پنل` (also available through `/panel`) opens the eight-section category menu.
 
-Configure the Mini App domain with the bot through BotFather and use an HTTPS Worker URL. The Mini App submits the raw `Telegram.WebApp.initData`; the Worker validates its HMAC using the bot token, enforces a five-minute freshness window, and compares the verified Telegram user ID with `OWNER_TELEGRAM_ID`. It never trusts `initDataUnsafe` or a user ID supplied separately by the browser. The Worker derives the account ID itself and signs the internal Core request.
+The dashboard includes start/stop, restart, statistics, refresh, dedicated messenger, account recovery, main menu, channel, and group actions. The category menu includes security, automation, publishing, downloads, appearance, relations, tools, and games, plus help, language, close, and the disabled-until-approved “روشن کردن ۲۰ بخش” action.
 
-The Mini App supports the existing Core phone, OTP, and 2FA authorization endpoints. Phone numbers, OTPs, and 2FA passwords are sent only in HTTPS request bodies to the Worker and signed Core requests; they are not included in URLs, chat messages, browser storage, or application logs. Telegram's bot and Mini App surfaces are not end-to-end encrypted, so use only the official bot and a trusted deployment.
+The optional `SELF_USER_GUIDE_MEDIA_URL` (or legacy `KAGECATCH_PANEL_IMAGE_URL`) may point to an HTTPS image or GIF sent with the `/start` guide. Optional `SELF_USER_MESSENGER_URL`, `SELF_USER_CHANNEL_URL`, and `SELF_USER_GROUP_URL` values configure external HTTPS links.
 
-### UI capability boundaries
+Phone, OTP, and 2FA authorization remain in the Telegram chat flow backed by the existing Core authorization endpoints. Secrets must never be placed in chat status messages, callback data, URLs, or application logs. Telegram chats are not end-to-end encrypted.
 
-- The dashboard and Mini App show the real connection and Catch flags returned by Core.
-- The current Core does not persist a displayable masked phone, coin balance, time balance, consumption rates, or activation price. Those values are explicitly shown as unavailable rather than fabricated.
-- The eight category tiles are UI placeholders until their corresponding backend modules exist.
-- The “روشن کردن ۲۰ بخش” action is intentionally disabled because twenty executable modules do not yet exist.
-- Catch activation is denied unless `SELF_USER_CATCH_ENABLE_APPROVED=true`; do not set it until the command grammar, target verification, quotas, and controlled test are explicitly approved.
-- Member management, invitations, monitoring other users, and broadcasts are not present in this Self-User keyboard or Mini App.
+Inline keyboard styles use Telegram Bot API 9.4's `InlineKeyboardButton.style` values `success`, `danger`, and `primary`. Telegram chooses the actual themed colors; arbitrary pink shades cannot be set on native inline keyboard buttons.
 
-Inline keyboard colors use Telegram Bot API 9.4's `InlineKeyboardButton.style` values: `success`, `danger`, and `primary`. Telegram chooses the actual themed colors; arbitrary pink shades are available only in the Mini App CSS, not the native inline keyboard style field.
+The eight category screens are navigation placeholders until their corresponding backend modules are implemented. The twenty-section activation control remains disabled until all modules and safety checks are implemented and approved.
