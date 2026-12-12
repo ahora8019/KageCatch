@@ -140,9 +140,27 @@ export async function processPanelQueue(env, sendTelegram) {
       });
       const messageId = sent?.message_id;
       if (!Number.isSafeInteger(messageId) || messageId <= 0) throw new Error("invalid_telegram_message");
-      await env.KAGECATCH_DB.prepare(
-        "UPDATE panel_requests SET status = 'completed', panel_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'processing'"
-      ).bind(messageId, row.request_id).run();
+      let completionPersisted = false;
+      let completionError;
+      for (let completionAttempt = 0; completionAttempt < 2; completionAttempt += 1) {
+        try {
+          await env.KAGECATCH_DB.prepare(
+            "UPDATE panel_requests SET status = 'completed', panel_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'processing'"
+          ).bind(messageId, row.request_id).run();
+          completionPersisted = true;
+          break;
+        } catch (error) {
+          completionError = error;
+        }
+      }
+      if (!completionPersisted) {
+        console.error(JSON.stringify({
+          event: "panel_queue_completion_persist_failed",
+          request_id: row.request_id,
+          error_name: completionError?.name || "Error",
+        }));
+        throw new Error("completion_persist_failed");
+      }
       processed += 1;
     } catch {
       const nextStatus = row.attempts >= 3 ? "failed" : "pending";
