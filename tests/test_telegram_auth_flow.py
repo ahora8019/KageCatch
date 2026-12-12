@@ -15,8 +15,14 @@ class FakeSession:
 
 
 class FakeClient:
-    def __init__(self, password_required=False, session_string="partial-telethon-session"):
+    def __init__(
+        self,
+        password_required=False,
+        session_string="partial-telethon-session",
+        telegram_user_id=12345,
+    ):
         self.session = FakeSession(session_string)
+        self.telegram_user_id = telegram_user_id
         self.password_required = password_required
         self.connected = False
         self.authorized = False
@@ -41,6 +47,9 @@ class FakeClient:
 
     async def is_user_authorized(self):
         return self.authorized
+
+    async def get_me(self):
+        return type("TelegramUser", (), {"id": self.telegram_user_id})()
 
     async def disconnect(self):
         self.connected = False
@@ -79,7 +88,7 @@ class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
         client = FakeClient()
         flow = self.make_flow(client)
 
-        result = await flow.start(user_id="tg-1", phone="+10000000000")
+        result = await flow.start(user_id="12345", phone="+10000000000")
 
         self.assertEqual(result, "code_sent")
         self.assertTrue(client.connected)
@@ -90,11 +99,35 @@ class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
         manager = FakeManager()
         flow = self.make_flow(client, manager)
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
-        result = await flow.submit_code(user_id="tg-1", code="12345")
+        await flow.start(user_id="12345", phone="+10000000000")
+        result = await flow.submit_code(user_id="12345", code="12345")
 
         self.assertEqual(result, "connected")
-        self.assertEqual(manager.saved, [("tg-1", "partial-telethon-session")])
+        self.assertEqual(manager.saved, [("12345", "partial-telethon-session")])
+        self.assertFalse(client.connected)
+
+    async def test_rejects_a_different_telegram_account_and_discards_its_session(self):
+        client = FakeClient(telegram_user_id=67890)
+        manager = FakeManager()
+        flow = self.make_flow(client, manager)
+
+        await flow.start(user_id="12345", phone="+10000000000")
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            await flow.submit_code(user_id="12345", code="12345")
+
+        self.assertEqual(manager.saved, [])
+        self.assertNotIn("12345", manager.pending)
+        self.assertFalse(client.connected)
+
+    async def test_rejects_clients_that_cannot_verify_their_telegram_identity(self):
+        client = FakeClient()
+        client.get_me = None
+        flow = self.make_flow(client)
+
+        await flow.start(user_id="12345", phone="+10000000000")
+        with self.assertRaisesRegex(PermissionError, "cannot be verified"):
+            await flow.submit_code(user_id="12345", code="12345")
+
         self.assertFalse(client.connected)
 
     async def test_two_factor_password_is_requested_as_a_separate_step(self):
@@ -102,13 +135,13 @@ class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
         manager = FakeManager()
         flow = self.make_flow(client, manager)
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
-        result = await flow.submit_code(user_id="tg-1", code="12345")
+        await flow.start(user_id="12345", phone="+10000000000")
+        result = await flow.submit_code(user_id="12345", code="12345")
         self.assertEqual(result, "password_required")
         self.assertEqual(manager.saved, [])
         self.assertTrue(client.connected)
 
-        result = await flow.submit_password(user_id="tg-1", password="private-password")
+        result = await flow.submit_password(user_id="12345", password="private-password")
 
         self.assertEqual(result, "connected")
         self.assertEqual(len(manager.saved), 1)
@@ -119,9 +152,9 @@ class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
         manager = FakeManager()
         flow = self.make_flow(client, manager)
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
+        await flow.start(user_id="12345", phone="+10000000000")
         with self.assertRaises(ValueError):
-            await flow.submit_code(user_id="tg-1", code="00000")
+            await flow.submit_code(user_id="12345", code="00000")
 
         self.assertEqual(manager.saved, [])
         self.assertTrue(client.connected)
@@ -130,76 +163,76 @@ class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
         client = FakeClient()
         flow = self.make_flow(client)
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
-        await flow.cancel(user_id="tg-1")
+        await flow.start(user_id="12345", phone="+10000000000")
+        await flow.cancel(user_id="12345")
 
         self.assertFalse(client.connected)
         with self.assertRaises(LookupError):
-            await flow.submit_code(user_id="tg-1", code="12345")
+            await flow.submit_code(user_id="12345", code="12345")
 
     async def test_expired_authorization_is_disconnected_and_rejected(self):
         client = FakeClient()
         clock = [100.0]
         flow = self.make_flow(client, ttl_seconds=30, clock=lambda: clock[0])
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
+        await flow.start(user_id="12345", phone="+10000000000")
         clock[0] = 131.0
 
         with self.assertRaises(TimeoutError):
-            await flow.submit_code(user_id="tg-1", code="12345")
+            await flow.submit_code(user_id="12345", code="12345")
 
         self.assertFalse(client.connected)
 
     async def test_rejects_a_second_pending_login_for_same_user(self):
         client = FakeClient()
         flow = self.make_flow(client)
-        await flow.start(user_id="tg-1", phone="+10000000000")
+        await flow.start(user_id="12345", phone="+10000000000")
 
         with self.assertRaises(RuntimeError):
-            await flow.start(user_id="tg-1", phone="+10000000001")
+            await flow.start(user_id="12345", phone="+10000000001")
 
         self.assertTrue(client.connected)
 
     async def test_discards_pending_login_after_three_failed_codes(self):
         client = FakeClient()
         flow = self.make_flow(client, max_attempts=3)
-        await flow.start(user_id="tg-1", phone="+10000000000")
+        await flow.start(user_id="12345", phone="+10000000000")
 
         for _ in range(3):
             with self.assertRaises(ValueError):
-                await flow.submit_code(user_id="tg-1", code="00000")
+                await flow.submit_code(user_id="12345", code="00000")
 
         self.assertFalse(client.connected)
         with self.assertRaises(LookupError):
-            await flow.submit_code(user_id="tg-1", code="12345")
+            await flow.submit_code(user_id="12345", code="12345")
 
     async def test_pending_login_survives_flow_recreation(self):
         manager = FakeManager()
         first_client = FakeClient(password_required=True)
         first = self.make_flow(first_client, manager)
-        await first.start(user_id="tg-1", phone="+10000000000")
-        self.assertIn("tg-1", manager.pending)
-        self.assertNotIn("12345", repr(manager.pending["tg-1"]))
-        self.assertNotIn("private-password", repr(manager.pending["tg-1"]))
+        await first.start(user_id="12345", phone="+10000000000")
+        self.assertIn("12345", manager.pending)
+        self.assertNotIn("12345", repr(manager.pending["12345"]))
+        self.assertNotIn("private-password", repr(manager.pending["12345"]))
 
         resumed_client = FakeClient(password_required=True)
         second = TelegramAuthorizationFlow(
             client_factory=lambda: resumed_client,
             session_manager=manager,
         )
-        result = await second.submit_code(user_id="tg-1", code="12345")
+        result = await second.submit_code(user_id="12345", code="12345")
         self.assertEqual(result, "password_required")
-        result = await second.submit_password(user_id="tg-1", password="private-password")
+        result = await second.submit_password(user_id="12345", password="private-password")
         self.assertEqual(result, "connected")
         self.assertEqual(len(manager.saved), 1)
-        self.assertNotIn("tg-1", manager.pending)
+        self.assertNotIn("12345", manager.pending)
 
     async def test_cancel_removes_persisted_pending_login(self):
         manager = FakeManager()
         flow = self.make_flow(FakeClient(), manager)
-        await flow.start(user_id="tg-1", phone="+10000000000")
-        await flow.cancel(user_id="tg-1")
-        self.assertNotIn("tg-1", manager.pending)
+        await flow.start(user_id="12345", phone="+10000000000")
+        await flow.cancel(user_id="12345")
+        self.assertNotIn("12345", manager.pending)
 
 
 
@@ -223,20 +256,20 @@ class AuthorizationPersistenceRecoveryTests(unittest.IsolatedAsyncioTestCase):
             session_manager=manager,
         )
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
-        first_result = await flow.submit_code(user_id="tg-1", code="12345")
+        await flow.start(user_id="12345", phone="+10000000000")
+        first_result = await flow.submit_code(user_id="12345", code="12345")
 
         self.assertEqual(first_result, "persistence_pending")
         self.assertTrue(client.connected)
-        self.assertIn("tg-1", manager.pending)
-        self.assertTrue(manager.pending["tg-1"]["session_authorized"])
+        self.assertIn("12345", manager.pending)
+        self.assertTrue(manager.pending["12345"]["session_authorized"])
         self.assertEqual(manager.saved, [])
 
-        status = await flow.get_status(user_id="tg-1")
+        status = await flow.get_status(user_id="12345")
 
         self.assertEqual(status["status"], "connected")
-        self.assertEqual(manager.saved, [("tg-1", "partial-telethon-session")])
-        self.assertNotIn("tg-1", manager.pending)
+        self.assertEqual(manager.saved, [("12345", "partial-telethon-session")])
+        self.assertNotIn("12345", manager.pending)
         self.assertFalse(client.connected)
 
 
@@ -262,12 +295,12 @@ class AuthorizationPersistenceRecoveryTests(unittest.IsolatedAsyncioTestCase):
             clock=lambda: clock[0],
         )
 
-        await first_flow.start(user_id="tg-1", phone="+10000000000")
+        await first_flow.start(user_id="12345", phone="+10000000000")
         self.assertEqual(
-            await first_flow.submit_code(user_id="tg-1", code="12345"),
+            await first_flow.submit_code(user_id="12345", code="12345"),
             "persistence_pending",
         )
-        self.assertTrue(manager.pending["tg-1"]["session_authorized"])
+        self.assertTrue(manager.pending["12345"]["session_authorized"])
 
         # Simulate the login challenge expiring and the Core process restarting.
         clock[0] = 10_000.0
@@ -285,12 +318,12 @@ class AuthorizationPersistenceRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ttl_seconds=30,
             clock=lambda: clock[0],
         )
-        status = await restarted_flow.get_status(user_id="tg-1")
+        status = await restarted_flow.get_status(user_id="12345")
 
         self.assertEqual(status["status"], "connected")
         self.assertEqual(restored_clients[0].session.save(), "partial-telethon-session")
-        self.assertEqual(manager.saved, [("tg-1", "partial-telethon-session")])
-        self.assertNotIn("tg-1", manager.pending)
+        self.assertEqual(manager.saved, [("12345", "partial-telethon-session")])
+        self.assertNotIn("12345", manager.pending)
         self.assertFalse(restored_clients[0].connected)
 
 
@@ -314,22 +347,22 @@ class AuthorizationPersistenceRecoveryTests(unittest.IsolatedAsyncioTestCase):
             session_manager=manager,
         )
 
-        await flow.start(user_id="tg-1", phone="+10000000000")
+        await flow.start(user_id="12345", phone="+10000000000")
         self.assertEqual(
-            await flow.submit_code(user_id="tg-1", code="12345"),
+            await flow.submit_code(user_id="12345", code="12345"),
             "persistence_pending",
         )
 
-        cancel_result = await flow.cancel(user_id="tg-1")
+        cancel_result = await flow.cancel(user_id="12345")
 
         self.assertEqual(cancel_result, "persistence_pending")
         self.assertTrue(client.connected)
-        self.assertTrue(manager.pending["tg-1"]["session_authorized"])
+        self.assertTrue(manager.pending["12345"]["session_authorized"])
         self.assertEqual(manager.saved, [])
 
-        self.assertEqual((await flow.get_status(user_id="tg-1"))["status"], "connected")
+        self.assertEqual((await flow.get_status(user_id="12345"))["status"], "connected")
         self.assertFalse(client.connected)
-        self.assertEqual(manager.saved, [("tg-1", "partial-telethon-session")])
+        self.assertEqual(manager.saved, [("12345", "partial-telethon-session")])
 
 if __name__ == "__main__":
     unittest.main()
