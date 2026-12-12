@@ -106,6 +106,32 @@ test("Mini App status returns only sanitized account state and configured links"
   assert.equal(JSON.stringify(body).includes(BOT_TOKEN), false);
 });
 
+test("Mini App restores a pending 2FA step after reopening", async () => {
+  const env = {
+    SELF_USER_MODE: "true", OWNER_TELEGRAM_ID: OWNER_ID, TELEGRAM_BOT_TOKEN: BOT_TOKEN,
+    CORE_API_URL: "https://core.example",
+    CORE_API_SECRET: "core-test-secret-0123456789abcdef",
+    FETCH: async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/v1/accounts/" + OWNER_ID) {
+        return new Response(JSON.stringify({ status: "not_connected", connected: false, session_saved: false }), { status: 200 });
+      }
+      if (path === "/v1/accounts/" + OWNER_ID + "/connect/status") {
+        return new Response(JSON.stringify({ status: "pending", stage: "password", expires_in: 120 }), { status: 200 });
+      }
+      if (path === "/v1/health") return new Response(JSON.stringify({ status: "ready" }), { status: 200 });
+      throw new Error("unexpected upstream");
+    },
+  };
+  const response = await handleSelfUserMiniAppApi(
+    request({ initData: signedInitData(), action: "status" }), env,
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.auth_pending, true);
+  assert.equal(body.auth_stage, "password");
+});
+
 test("Mini App cannot enable Catch without the explicit safety approval flag", async () => {
   let upstreamCalls = 0;
   const response = await handleSelfUserMiniAppApi(
