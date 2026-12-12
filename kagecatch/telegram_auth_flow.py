@@ -6,6 +6,7 @@ persisted by SessionManager. Login codes and 2FA passwords are never stored.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import time
 from dataclasses import dataclass
@@ -51,11 +52,18 @@ class TelegramAuthorizationFlow:
         self._locks_guard = asyncio.Lock()
 
     def _new_client(self, session_string: str = ""):
+        # Decide compatibility from the callable signature, not by catching a
+        # TypeError raised inside the factory. Retrying a broken constructor
+        # without its session can silently create a fresh, unauthenticated client.
         try:
+            signature = inspect.signature(self._client_factory)
+        except (TypeError, ValueError):
             return self._client_factory(session_string)
+        try:
+            signature.bind(session_string)
         except TypeError:
-            # Backward-compatible for injected test factories that take no args.
             return self._client_factory()
+        return self._client_factory(session_string)
 
     async def _persist(self, user_id: str, pending: _PendingAuthorization) -> None:
         session_string = pending.client.session.save()
