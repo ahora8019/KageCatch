@@ -77,6 +77,22 @@ class FakeManager:
 
 
 class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
+    def test_client_factory_internal_type_error_is_not_mistaken_for_legacy_signature(self):
+        calls = []
+
+        def broken_factory(session_string):
+            calls.append(session_string)
+            raise TypeError("factory implementation bug")
+
+        flow = TelegramAuthorizationFlow(
+            client_factory=broken_factory,
+            session_manager=FakeManager(),
+        )
+        with self.assertRaisesRegex(TypeError, "factory implementation bug"):
+            flow._new_client("persisted-session")
+
+        self.assertEqual(calls, ["persisted-session"])
+
     def make_flow(self, client, manager=None, **kwargs):
         return TelegramAuthorizationFlow(
             client_factory=lambda: client,
