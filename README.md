@@ -66,6 +66,12 @@ For the approved SenpaiCatcher recognition path, only an extracted frame from a 
 
 Telegram bot conversations are not end-to-end encrypted. The login flow can involve credentials passing through the bot backend, so users should only interact with the official KageCatch bot and should never share credentials with an individual or unofficial account.
 
+## Single-account Self-User profile
+
+KageCatch can be deployed in a single-owner mode that restricts Control Bot access and Core session operations to one configured Telegram identity. Set Worker `SELF_USER_MODE=true` and configure `OWNER_TELEGRAM_ID` plus Core `KAGECATCH_SELF_USER_TELEGRAM_ID` with the same numeric ID. The profile disables invite-based member access and verifies the connected MTProto account identity before persisting its session.
+
+See the [Self-User deployment guide](docs/SELF_USER_MODE.md) for required settings, security limits, and checks. This mode does not enable Catch or imply production readiness.
+
 ## Development
 
 Requirements:
