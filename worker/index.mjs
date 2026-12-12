@@ -1060,7 +1060,7 @@ async function handleCallback(callback, env) {
       const category = callback.data.slice("self:category:".length);
       const routes = {
         account: "account:open",
-        health: "catch:engine",
+        health: null,
         catch: "catch:open",
         targets: "bots:open",
         review: null,
@@ -1074,6 +1074,25 @@ async function handleCallback(callback, env) {
       }
       if (category === "review") {
         try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "صف بازبینی در Core موجود است؛ رابط مرور و تصمیم‌گیری مالک هنوز به پنل متصل نشده است.", show_alert: true }); } catch {}
+        return;
+      }
+      if (category === "health") {
+        const health = await coreRequest(env, "GET", "/v1/health");
+        const coreReady = health.status >= 200 && health.status < 300;
+        const healthText = [
+          "◈ KAGECATCH / سلامت هسته",
+          "━━━━━━━━━━━━━━━━━━",
+          "Cloudflare Worker: 🟢 دریافت و پردازش درخواست فعال",
+          "Python Core: " + (coreReady ? "🟢 پاسخ‌گو" : "🔴 در دسترس نیست"),
+          "جزئیات: " + (coreReady ? "پاسخ سلامت معتبر دریافت شد." : "اتصال یا احراز هویت Core نیازمند بررسی است."),
+          "━━━━━━━━━━━━━━━━━━",
+          "سلامت سرویس به معنی آماده‌بودن موتور Catch یا مجازبودن اجرای فرمان نیست.",
+        ].join("\\n");
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+        await telegramApi(env, "editMessageText", {
+          chat_id: chat.id, message_id: callback.message.message_id,
+          text: healthText, reply_markup: BACK_MENU,
+        });
         return;
       }
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
