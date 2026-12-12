@@ -1038,7 +1038,7 @@ async function handleCallback(callback, env) {
       actionResult = await coreRequest(env, "PUT", "/v1/accounts/" + callback.from.id + "/catch", { enabled: false });
     } else if (callback.data === "self:restart" || callback.data === "self:recover") {
       actionResult = await coreRequest(env, "POST", "/v1/accounts/" + callback.from.id + "/reconnect");
-    } else if (callback.data === "self:stats" || callback.data === "self:refresh" || callback.data === "menu:main") {
+    } else if (callback.data === "self:stats" || callback.data === "self:refresh") {
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
       const dashboard = await buildMainDashboard(env, callback.from, role, true);
       await telegramApi(env, "editMessageText", {
@@ -1046,9 +1046,29 @@ async function handleCallback(callback, env) {
         text: dashboard.text, reply_markup: dashboard.reply_markup,
       });
       return;
-    } else if (["self:messenger", "self:channel", "self:group", "self:miniapp"].includes(callback.data)) {
-      const label = callback.data === "self:messenger" ? "پیام‌رسان اختصاصی"
-        : callback.data === "self:channel" ? "کانال" : callback.data === "self:group" ? "گروه" : "Mini App";
+    } else if (callback.data === "menu:main") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: "🌸 SAFIR SELF | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:",
+        reply_markup: buildSelfUserCategoriesKeyboard(),
+      });
+      return;
+    } else if (callback.data.startsWith("self:category:")) {
+      const category = callback.data.slice("self:category:".length);
+      const labels = { security: "نظارت و امنیت", automation: "خودکارسازی", publishing: "انتشار و تبلیغات", downloads: "دانلودها", appearance: "ظاهر", relations: "روابط", tools: "ابزارها", games: "بازی‌ها" };
+      const label = labels[category];
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: label ? "این بخش هنوز در حال توسعه است." : "بخش نامعتبر است.", show_alert: true }); } catch {}
+      return;
+    } else if (callback.data === "self:enable-all") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "فعال‌سازی ۲۰ بخش تا تکمیل و تأیید ایمنی غیرفعال است.", show_alert: true }); } catch {}
+      return;
+    } else if (["self:help", "self:language", "self:close"].includes(callback.data)) {
+      const messages = { "self:help": "برای بازگشت به منو، دکمهٔ پنل یا /panel را بفرست.", "self:language": "فعلاً زبان فارسی فعال است.", "self:close": "برای بستن منو از دکمهٔ بستن استفاده کن." };
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: messages[callback.data], show_alert: true }); } catch {}
+      return;
+    } else if (["self:messenger", "self:channel", "self:group"].includes(callback.data)) {
+      const label = callback.data === "self:messenger" ? "پیام‌رسان اختصاصی" : callback.data === "self:channel" ? "کانال" : "گروه";
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: label + " هنوز پیکربندی نشده است.", show_alert: true }); } catch {}
       return;
     }
@@ -1218,7 +1238,7 @@ async function handleWebhook(request, env) {
   const message = update.message;
   if (message && message.chat?.type === "private" && Number.isSafeInteger(message.chat.id) && typeof message.text === "string" && Number.isSafeInteger(message.from?.id)) {
     const command = message.text.trim().split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
-    if (command === "/start" || command === "/panel") {
+    if (command === "/start" || command === "/panel" || message.text.trim() === "پنل") {
       try {
         let actor = await getTelegramUser(env, message.from.id);
         const startPayload = message.text.trim().split(/\s+/, 2)[1] || '';
@@ -1240,6 +1260,11 @@ async function handleWebhook(request, env) {
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
         if (env.SELF_USER_MODE === "true" && role === "OWNER") {
           await sendSelfUserGuide(env, message.chat.id);
+          await telegramApi(env, "sendMessage", {
+            chat_id: message.chat.id,
+            text: "برای بازکردن منوی دسته‌بندی، دکمهٔ «پنل» را بزن.",
+            reply_markup: buildSelfUserReplyKeyboard(),
+          });
         }
       } catch (error) {
         logWebhookFailure("start", update.update_id, error);
