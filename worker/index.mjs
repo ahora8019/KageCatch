@@ -1254,12 +1254,16 @@ async function handleWebhook(request, env) {
         }
         const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
         if (actor && role !== 'DENIED' && role !== 'BLOCKED') { try { await registryRequest(env, '/activity/record', { telegramUserId: message.from.id, action: command === '/panel' ? 'panel' : 'start', firstName: message.from.first_name, username: message.from.username }); } catch {} }
-        const reply = role === 'BLOCKED' || role === 'DENIED'
+        const denied = role === 'BLOCKED' || role === 'DENIED';
+        const panelRequested = command === "/panel" || message.text.trim() === "پنل";
+        const reply = denied
           ? { text: env.SELF_USER_MODE === "true" ? "⛔ Access Denied · این پنل فقط برای مالک پیکربندی‌شده است." : actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
-          : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
+          : env.SELF_USER_MODE === "true" && role === "OWNER" && panelRequested
+            ? { text: "🌸 SAFIR SELF | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:", reply_markup: buildSelfUserCategoriesKeyboard() }
+            : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
         if (env.SELF_USER_MODE === "true" && role === "OWNER") {
-          await sendSelfUserGuide(env, message.chat.id);
+          if (command === "/start") await sendSelfUserGuide(env, message.chat.id);
           await telegramApi(env, "sendMessage", {
             chat_id: message.chat.id,
             text: "برای بازکردن منوی دسته‌بندی، دکمهٔ «پنل» را بزن.",
