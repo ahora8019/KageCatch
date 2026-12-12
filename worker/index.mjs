@@ -1084,7 +1084,7 @@ async function handleCallback(callback, env) {
           "جزئیات: " + (coreReady ? "پاسخ سلامت معتبر دریافت شد." : "اتصال یا احراز هویت Core نیازمند بررسی است."),
           "━━━━━━━━━━━━━━━━━━",
           "سلامت سرویس به معنی آماده‌بودن موتور Catch یا مجازبودن اجرای فرمان نیست.",
-        ].join("\\n");
+        ].join("\n");
         try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
         await telegramApi(env, "editMessageText", {
           chat_id: chat.id, message_id: callback.message.message_id,
