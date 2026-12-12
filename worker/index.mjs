@@ -284,7 +284,7 @@ export function resolveCallback(data) {
       return { text: "👤 حساب‌های متصل\n\nبرای اضافه کردن حساب، از گزینهٔ «اتصال حساب» استفاده کن.", keyboard: BACK_MENU };
     case "catch:open":
       return {
-        text: "🌸 KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور شکار\n🔴 اجرای خودکار: خاموش\n🟡 تشخیص Spawn: محدود\n🟡 تشخیص هویت کاراکتر: تکمیل نشده\n🟢 سهمیه و ضدتکرار: پیاده‌سازی شده\n🟡 بازبینی انسانی: مسیر پایه موجود\n🔒 ارسال فرمان: قفل\n━━━━━━━━━━━━━━━━━━\nهنوز آمادهٔ شکار واقعی نیستیم؛ موتور Catch ساخته شده، اما تا تکمیل تشخیص کاراکتر و تأیید پاسخ مقصد، هیچ فرمانی ارسال نمی‌شود.",
+        text: "◈ KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور شکار\n🔴 اجرای خودکار: خاموش\n🟡 تشخیص Spawn: محدود\n🟡 تشخیص هویت کاراکتر: تکمیل نشده\n🟢 سهمیه و ضدتکرار: پیاده‌سازی شده\n🟡 بازبینی انسانی: مسیر پایه موجود\n🔒 ارسال فرمان: قفل\n━━━━━━━━━━━━━━━━━━\nهنوز آمادهٔ شکار واقعی نیستیم؛ موتور Catch ساخته شده، اما تا تکمیل تشخیص کاراکتر و تأیید پاسخ مقصد، هیچ فرمانی ارسال نمی‌شود.",
         keyboard: { inline_keyboard: [
           [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
           [{ text: "🤖 مقصدهای Catch", callback_data: "catch:targets" }, { text: "📋 فهرست بات‌ها", callback_data: "bots:open" }],
@@ -338,7 +338,7 @@ export function resolveCallback(data) {
         keyboard: BACK_MENU,
       };
     case "menu:main":
-      return { text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:", keyboard: buildStartMenu() };
+      return { text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:", keyboard: buildStartMenu() };
     default:
       return { text: "این گزینه معتبر نیست. منوی اصلی را دوباره باز کن.", keyboard: BACK_MENU, alert: true };
   }
@@ -348,13 +348,13 @@ export function commandReply(text) {
   const command = (text || "").trim().split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start") {
     return {
-      text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
+      text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
       reply_markup: buildStartMenu(),
     };
   }
   if (command === "/panel") {
     return {
-      text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
+      text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:",
       reply_markup: buildMainMenu(),
     };
   }
@@ -1049,7 +1049,7 @@ async function handleCallback(callback, env) {
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
       await telegramApi(env, "editMessageText", {
         chat_id: chat.id, message_id: callback.message.message_id,
-        text: "🌸 KAGECATCH | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:",
+        text: "◈ KAGECATCH | مرکز عملیات\n\nحوزهٔ موردنظر را انتخاب کن:",
         reply_markup: buildSelfUserCategoriesKeyboard(),
       });
       return;
@@ -1136,12 +1136,12 @@ async function handleCallback(callback, env) {
   } else {
     result = resolveCallback(callback.data);
     if (callback.data === "menu:main") {
-      result = { text: "🌸 خوش آمدی به KageCatch\n\nبرای ادامه یکی از گزینه‌ها را انتخاب کن:", keyboard: buildStartMenu(role, env.SELF_USER_MODE === "true") };
+      result = { text: "◈ خوش آمدی به KageCatch\n\nبرای ادامه یکی از گزینه‌ها را انتخاب کن:", keyboard: buildStartMenu(role, env.SELF_USER_MODE === "true") };
     }
   }
   if (callback.data === 'account:connect') {
     await authStateRequest(env, callback.from.id, "set", { stage: "phone", expiresAt: Date.now() + 300000 });
-    result = { text: "🌸 اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست.\nنمونه: +98912…\n\n⏳ این درخواست ۵ دقیقه اعتبار داره.", keyboard: BACK_MENU };
+    result = { text: "◈ اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست.\nنمونه: +98912…\n\n⏳ این درخواست ۵ دقیقه اعتبار داره.", keyboard: BACK_MENU };
   }
   if (result.alert) {
     // The callback was already acknowledged; the message itself carries the validation notice.
@@ -1209,7 +1209,7 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
   }
   return {
     text: [
-      "🌸 KAGECATCH | داشبورد",
+      "◈ KAGECATCH | داشبورد",
       "━━━━━━━━━━━━━━━━━━━━",
       `👤 کاربر: ${displayName}`,
       "🟢 هستهٔ کنترل: آنلاین",
@@ -1295,7 +1295,7 @@ async function handleWebhook(request, env) {
         const reply = denied
           ? { text: env.SELF_USER_MODE === "true" ? "⛔ Access Denied · این پنل فقط برای مالک پیکربندی‌شده است." : actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
           : env.SELF_USER_MODE === "true" && role === "OWNER" && panelRequested
-            ? { text: "🌸 KAGECATCH | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:", reply_markup: buildSelfUserCategoriesKeyboard() }
+            ? { text: "◈ KAGECATCH | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:", reply_markup: buildSelfUserCategoriesKeyboard() }
             : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
         if (env.SELF_USER_MODE === "true" && role === "OWNER") {
