@@ -52,7 +52,7 @@ Telegram result / review action
 
 ## Important behavior and safety boundaries
 
-- The control surface is the Telegram bot plus an owner-only Telegram Mini App served by the Cloudflare Worker at `/miniapp`; there is no separate public web dashboard.
+- The control surface is entirely Telegram-native: private chat messages, inline keyboards, and a persistent `پنل` reply-keyboard shortcut. No Mini App or Web App is used.
 - New users require an Owner-issued invitation.
 - The configured numeric Telegram user ID is the only Owner identity.
 - Catch targets are registered but disabled by default.
