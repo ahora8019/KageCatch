@@ -1144,6 +1144,26 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
   };
 }
 
+async function sendSelfUserGuide(env, chatId) {
+  const configured = env.SELF_USER_GUIDE_MEDIA_URL || env.KAGECATCH_PANEL_IMAGE_URL || "";
+  let mediaUrl = null;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol === "https:") mediaUrl = parsed.href;
+  } catch {}
+  const caption = "📱 راهنمای Safir Self\n\nبرای بازکردن پنل گرافیکی، دکمهٔ «پنل گرافیکی» را بزن یا دستور /panel را بفرست.";
+  if (!mediaUrl) {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: caption });
+    return;
+  }
+  const isGif = new URL(mediaUrl).pathname.toLowerCase().endsWith(".gif");
+  await telegramApi(env, isGif ? "sendAnimation" : "sendPhoto", {
+    chat_id: chatId,
+    [isGif ? "animation" : "photo"]: mediaUrl,
+    caption,
+  });
+}
+
 async function handleWebhook(request, env) {
   if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
   if (!env.TELEGRAM_WEBHOOK_SECRET) return new Response("Webhook secret missing", { status: 503 });
@@ -1191,6 +1211,9 @@ async function handleWebhook(request, env) {
           ? { text: actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
           : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
+        if (env.SELF_USER_MODE === "true" && role === "OWNER") {
+          await sendSelfUserGuide(env, message.chat.id);
+        }
       } catch (error) {
         logWebhookFailure("start", update.update_id, error);
         return new Response("User registry unavailable", { status: 503 });
