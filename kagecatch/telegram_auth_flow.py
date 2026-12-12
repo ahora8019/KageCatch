@@ -22,6 +22,7 @@ class _PendingAuthorization:
     expires_at: float
     attempts: int = 0
     session_authorized: bool = False
+    password_required: bool = False
 
 
 class TelegramAuthorizationFlow:
@@ -70,6 +71,7 @@ class TelegramAuthorizationFlow:
                 "expires_at": pending.expires_at,
                 "attempts": pending.attempts,
                 "session_authorized": pending.session_authorized,
+                "password_required": pending.password_required,
             },
         )
 
@@ -86,6 +88,7 @@ class TelegramAuthorizationFlow:
             expires_at = float(payload["expires_at"])
             attempts = int(payload.get("attempts", 0))
             session_authorized = payload.get("session_authorized", False)
+            password_required = payload.get("password_required", False)
             if (
                 not isinstance(phone, str)
                 or not re.fullmatch(r"\+[1-9]\d{7,14}", phone)
@@ -95,6 +98,7 @@ class TelegramAuthorizationFlow:
                 or not session_string
                 or attempts < 0
                 or not isinstance(session_authorized, bool)
+                or not isinstance(password_required, bool)
             ):
                 raise ValueError
         except (KeyError, TypeError, ValueError) as exc:
@@ -124,7 +128,8 @@ class TelegramAuthorizationFlow:
             raise
 
         pending = _PendingAuthorization(
-            client, phone, phone_hash, expires_at, attempts, session_authorized
+            client, phone, phone_hash, expires_at, attempts, session_authorized,
+            password_required,
         )
         self._pending[user_id] = pending
         return pending
@@ -189,6 +194,7 @@ class TelegramAuthorizationFlow:
                     phone_code_hash=pending.phone_code_hash,
                 )
             except SessionPasswordNeededError:
+                pending.password_required = True
                 await self._persist(user_id, pending)
                 return "password_required"
             except Exception:
@@ -228,6 +234,7 @@ class TelegramAuthorizationFlow:
                 "status": "pending",
                 "expires_in": max(0, int(pending.expires_at - self._clock())),
                 "attempts_remaining": max(0, self._max_attempts - pending.attempts),
+                "stage": "password" if pending.password_required else "code",
             }
 
     async def cancel(self, *, user_id: str) -> str:
