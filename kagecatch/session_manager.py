@@ -162,3 +162,6 @@ class SessionManager:
         session_authorized = payload.get("session_authorized", False)
         if not isinstance(session_authorized, bool):
             raise ValueError("pending authorization confirmation flag is invalid")
+        password_required = payload.get("password_required", False)
+        if not isinstance(password_required, bool):
+            raise ValueError("pending authorization password-stage flag is invalid")
