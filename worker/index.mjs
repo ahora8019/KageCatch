@@ -250,11 +250,10 @@ export function buildSelfUserCategoriesKeyboard() {
     [ { text: categories[2][0], callback_data: categories[2][1], style: "primary" }, { text: categories[3][0], callback_data: categories[3][1], style: "primary" } ],
     [ { text: categories[4][0], callback_data: categories[4][1], style: "primary" }, { text: categories[5][0], callback_data: categories[5][1], style: "primary" } ],
     [ { text: categories[6][0], callback_data: categories[6][1], style: "primary" }, { text: categories[7][0], callback_data: categories[7][1], style: "primary" } ],
-    [{ text: "روشن کردن ۲۰ بخش ⚡", callback_data: "self:enable-all", style: "success" }],
     [
-      { text: "راهنما ؟", callback_data: "self:help" },
-      { text: "زبان ⇄", callback_data: "self:language" },
-      { text: "بستن ✕", callback_data: "self:close" },
+      { text: "راهنما", callback_data: "self:help" },
+      { text: "زبان", callback_data: "self:language" },
+      { text: "بستن", callback_data: "self:close" },
     ],
   ] };
 }
@@ -1099,9 +1098,6 @@ async function handleCallback(callback, env) {
         chat_id: chat.id, message_id: callback.message.message_id,
         text: page.text, reply_markup: page.keyboard,
       });
-      return;
-    } else if (callback.data === "self:enable-all") {
-      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "فعال‌سازی ۲۰ بخش تا تکمیل و تأیید ایمنی غیرفعال است.", show_alert: true }); } catch {}
       return;
     } else if (["self:help", "self:language", "self:close"].includes(callback.data)) {
       const messages = { "self:help": "برای بازگشت به منو، دکمهٔ پنل یا /panel را بفرست.", "self:language": "فعلاً زبان فارسی فعال است.", "self:close": "برای بستن منو از دکمهٔ بستن استفاده کن." };
