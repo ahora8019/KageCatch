@@ -74,7 +74,13 @@ class InMemoryNonceStore:
 
 def _validate_self_user_telegram_id(value: str | None) -> str | None:
     """Normalize the optional single-account Self-User restriction."""
-    if value is None or not value.strip():
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(
+            "KAGECATCH_SELF_USER_TELEGRAM_ID must be a positive Telegram user ID"
+        )
+    if not value.strip():
         return None
     normalized = value.strip()
     if (
@@ -87,12 +93,20 @@ def _validate_self_user_telegram_id(value: str | None) -> str | None:
     return normalized
 
 
-def _configuration_presence(core_secret: str | None = None) -> dict[str, bool]:
+def _configuration_presence(
+    core_secret: str | None = None,
+    self_user_telegram_id: str | None = None,
+) -> dict[str, bool]:
     """Return safe configuration presence flags without exposing secret values."""
     secret = core_secret if core_secret is not None else os.getenv("KAGECATCH_CORE_SECRET", "")
+    self_user_id = (
+        self_user_telegram_id
+        if self_user_telegram_id is not None
+        else os.getenv("KAGECATCH_SELF_USER_TELEGRAM_ID", "")
+    )
     return {
         "core_auth_configured": bool(secret),
-        "self_user_mode_enabled": bool(os.getenv("KAGECATCH_SELF_USER_TELEGRAM_ID", "").strip()),
+        "self_user_mode_enabled": bool(str(self_user_id).strip()),
         "telegram_api_id_configured": bool(os.getenv("KAGECATCH_API_ID")),
         "telegram_api_hash_configured": bool(os.getenv("KAGECATCH_API_HASH")),
         "session_encryption_key_configured": bool(os.getenv("KAGECATCH_FERNET_KEY")),
@@ -203,7 +217,7 @@ def create_app(
     )
     self_user_id = _validate_self_user_telegram_id(configured_self_user_id)
     secret = core_secret if core_secret is not None else os.getenv("KAGECATCH_CORE_SECRET", "")
-    logging.getLogger("kagecatch.core").info("Core configuration presence: %s", _configuration_presence(secret))
+    logging.getLogger("kagecatch.core").info("Core configuration presence: %s", _configuration_presence(secret, self_user_id))
     if secret and len(secret.encode("utf-8")) < 32:
         raise ValueError("KAGECATCH_CORE_SECRET must contain at least 32 bytes")
 
