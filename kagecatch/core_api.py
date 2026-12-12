@@ -1,7 +1,7 @@
 """Authenticated HTTP boundary between the Cloudflare Worker and Python Core.
 
-Account identifiers are derived by the Worker from verified Telegram Mini App
-initData and sent over HMAC-authenticated internal requests. Login codes and
+Account identifiers are derived by the Worker from the authenticated Telegram
+webhook identity and sent over HMAC-authenticated internal requests. Login codes and
 2FA passwords are accepted only on these signed, non-logged request paths;
 raw session material is never accepted from or returned to the Worker.
 """
