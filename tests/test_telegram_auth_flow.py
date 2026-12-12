@@ -147,6 +147,21 @@ class TelegramAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(manager.saved), 1)
         self.assertFalse(client.connected)
 
+    async def test_status_reports_the_persisted_two_factor_stage(self):
+        client = FakeClient(password_required=True)
+        manager = FakeManager()
+        flow = self.make_flow(client, manager)
+
+        await flow.start(user_id="12345", phone="+10000000000")
+        self.assertEqual(
+            await flow.submit_code(user_id="12345", code="12345"),
+            "password_required",
+        )
+
+        status = await flow.get_status(user_id="12345")
+        self.assertEqual(status["status"], "pending")
+        self.assertEqual(status["stage"], "password")
+
     async def test_invalid_code_does_not_persist_or_drop_pending_flow(self):
         client = FakeClient()
         manager = FakeManager()
