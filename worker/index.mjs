@@ -1185,7 +1185,7 @@ async function handleWebhook(request, env) {
     }
     const reply = commandReply(message.text);
     if (reply) {
-      try { await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply, ...(command === "/status" || command === "/help" ? { reply_markup: buildRoleMenu(role) } : {}) }); }
+      try { await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply, ...(command === "/status" || command === "/help" ? { reply_markup: buildRoleMenu(role, env.SELF_USER_MODE === "true") } : {}) }); }
       catch { return new Response("Telegram delivery failed", { status: 502 }); }
     }
   }
