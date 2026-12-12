@@ -98,6 +98,12 @@ main{max-width:560px;margin:auto}.top{display:flex;align-items:center;justify-co
   $("turnOff").disabled=!connected||!enabled;
   $("phoneMasked").textContent=data.masked_phone||"در Core ثبت نشده";
   $("authForm").classList.toggle("show",!connected);
+  const pending = !connected && data.auth_pending === true;
+  $("phone").hidden = pending;
+  $("sendPhone").hidden = pending;
+  $("codeArea").hidden = !(pending && data.auth_stage === "code");
+  $("passwordArea").hidden = !(pending && data.auth_stage === "password");
+  if(pending) $("authHint").textContent = data.auth_stage === "password" ? "رمز دومرحله‌ای تلگرام را وارد کن." : "کد ارسال‌شده از تلگرام را وارد کن.";
  }
  async function refresh(){try{showStatus(await api("status"));}catch(e){if(e.message!=="access_denied")toast("وضعیت دریافت نشد: "+e.message);}}
  async function run(action,extra){try{const result=await api(action,extra);if(result.status)toast(statusText(result.status));if(result.snapshot)showStatus(result.snapshot);else if(action==="status"||action==="stats")showStatus(result);else await refresh();return result;}catch(e){if(e.message!=="access_denied")toast(errorText(e.message));}}
@@ -225,9 +231,13 @@ async function getMiniAppSnapshot(env, userId) {
   }
   const accountData = account.status >= 200 && account.status < 300 ? account.data : {};
   let catchData = {};
+  let authData = {};
   if (accountData.connected) {
     const caught = await coreRequest(env, "GET", accountPath + "/catch");
     if (caught.status >= 200 && caught.status < 300) catchData = caught.data;
+  } else {
+    const pending = await coreRequest(env, "GET", accountPath + "/connect/status");
+    if (pending.status >= 200 && pending.status < 300) authData = pending.data;
   }
   return {
     status: 200,
@@ -235,6 +245,8 @@ async function getMiniAppSnapshot(env, userId) {
       connected: accountData.connected === true,
       session_saved: accountData.session_saved === true,
       account_status: typeof accountData.status === "string" ? accountData.status : "not_connected",
+      auth_pending: authData.status === "pending",
+      auth_stage: authData.status === "pending" && ["code", "password"].includes(authData.stage) ? authData.stage : null,
       enabled: catchData.enabled === true,
       execution_ready: catchData.execution_ready === true,
       catch_enable_approved: env.SELF_USER_CATCH_ENABLE_APPROVED === "true",
