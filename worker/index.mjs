@@ -212,26 +212,24 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
   const messenger = link(env.SELF_USER_MESSENGER_URL);
   const channel = link(env.SELF_USER_CHANNEL_URL);
   const group = link(env.SELF_USER_GROUP_URL);
-  return { inline_keyboard: [
+  const rows = [
     [
-      { text: "روشن کردن ⏻", callback_data: "catch:on", style: "success" },
-      { text: "خاموش کردن ⏻", callback_data: "catch:off", style: "danger" },
+      { text: "شروع پایش ⏻", callback_data: "catch:on", style: "success" },
+      { text: "توقف پایش ⏻", callback_data: "catch:off", style: "danger" },
     ],
-    [{ text: "راه‌اندازی دوباره 🔄", callback_data: "self:restart", style: "danger" }],
+    [{ text: "حساب و نشست ◈", callback_data: "account:open" }],
     [
-      { text: "آمار کامل 📊", callback_data: "self:stats", style: "primary" },
-      { text: "بروزرسانی 🔄", callback_data: "self:refresh" },
+      { text: "وضعیت عملیات ▤", callback_data: "self:stats", style: "primary" },
+      { text: "بروزرسانی ⟳", callback_data: "self:refresh" },
     ],
-    [
-      messenger ? { text: "پیام‌رسان اختصاصی 💬", url: messenger } : { text: "پیام‌رسان اختصاصی 💬", callback_data: "self:messenger" },
-    ],
-    [{ text: "بازیابی حساب 🗝️", callback_data: "self:recover" }],
-    [
-      { text: "منوی اصلی 🏠", callback_data: "menu:main" },
-      channel ? { text: "کانال ما 👥", url: channel } : { text: "کانال ما 👥", callback_data: "self:channel" },
-      group ? { text: "گروه ما 👥", url: group } : { text: "گروه ما 👥", callback_data: "self:group" },
-    ],
-  ] };
+  ];
+  if (messenger) rows.push([{ text: "پیام‌رسان اختصاصی", url: messenger }]);
+  rows.push([{ text: "بازیابی اتصال ↻", callback_data: "self:recover" }]);
+  const links = [{ text: "مرکز عملیات ◈", callback_data: "menu:main" }];
+  if (channel) links.push({ text: "کانال", url: channel });
+  if (group) links.push({ text: "گروه", url: group });
+  rows.push(links);
+  return { inline_keyboard: rows };
 }
 
 export function buildSelfUserCategoriesKeyboard() {
@@ -1189,7 +1187,7 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
     const execution = catchState.execution_ready ? "آماده" : "قفل ایمنی فعال";
     return {
       text: [
-        "🌸 KAGECATCH | پنل شخصی",
+        "◈ KAGECATCH | مرکز عملیات",
         "━━━━━━━━━━━━━━━━━━━━",
         "وضعیت: " + (connected ? "🟢 حساب متصل" : "🔴 حساب متصل نیست"),
         "شماره: در Core فعلی ثبت نشده",
