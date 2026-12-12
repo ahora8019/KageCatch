@@ -1157,11 +1157,15 @@ async function sendSelfUserGuide(env, chatId) {
     return;
   }
   const isGif = new URL(mediaUrl).pathname.toLowerCase().endsWith(".gif");
-  await telegramApi(env, isGif ? "sendAnimation" : "sendPhoto", {
-    chat_id: chatId,
-    [isGif ? "animation" : "photo"]: mediaUrl,
-    caption,
-  });
+  try {
+    await telegramApi(env, isGif ? "sendAnimation" : "sendPhoto", {
+      chat_id: chatId,
+      [isGif ? "animation" : "photo"]: mediaUrl,
+      caption,
+    });
+  } catch {
+    await telegramApi(env, "sendMessage", { chat_id: chatId, text: caption });
+  }
 }
 
 async function handleWebhook(request, env) {
