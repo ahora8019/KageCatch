@@ -101,4 +101,4 @@ Phone, OTP, and 2FA authorization remain in the Telegram chat flow backed by the
 
 Inline keyboard styles use Telegram Bot API 9.4's `InlineKeyboardButton.style` values `success`, `danger`, and `primary`. Telegram chooses the actual themed colors; arbitrary pink shades cannot be set on native inline keyboard buttons.
 
-The eight category screens are navigation placeholders until their corresponding backend modules are implemented. The twenty-section activation control remains disabled until all modules and safety checks are implemented and approved.
+The native category menu follows the KageCatch product domains defined in [PRODUCT_IDENTITY.md](PRODUCT_IDENTITY.md). Each destination must be connected to a real status page or clearly explain its unavailable state. The twenty-section activation control remains disabled until all modules and safety checks are implemented and approved.
