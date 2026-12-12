@@ -211,15 +211,6 @@ function selfUserEnabled(env) {
     && Number(env.OWNER_TELEGRAM_ID) <= (2 ** 52 - 1);
 }
 
-async function authorizedMiniAppUser(request, env) {
-  if (!selfUserEnabled(env) || !env.TELEGRAM_BOT_TOKEN) return null;
-  let payload;
-  try { payload = await request.clone().json(); } catch { return null; }
-  const verified = await verifyTelegramWebAppInitData(payload?.initData, env.TELEGRAM_BOT_TOKEN);
-  if (!verified || verified.userId !== env.OWNER_TELEGRAM_ID) return null;
-  return { ...verified, payload };
-}
-
 async function getMiniAppSnapshot(env, userId) {
   const accountPath = "/v1/accounts/" + userId;
   const [account, health] = await Promise.all([
@@ -344,6 +335,7 @@ export function selfUserMiniAppPage() {
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' https://telegram.org; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; base-uri 'none'; form-action 'none'",
     },
   });
 }
