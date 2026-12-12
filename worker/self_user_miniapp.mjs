@@ -229,6 +229,7 @@ async function getMiniAppSnapshot(env, userId) {
   if (account.status >= 500 || account.status === 502) {
     return { status: 503, data: { error: "core_unavailable" } };
   }
+  if (account.status === 403) return { status: 403, data: { error: "self_user_configuration_mismatch" } };
   const accountData = account.status >= 200 && account.status < 300 ? account.data : {};
   let catchData = {};
   let authData = {};
