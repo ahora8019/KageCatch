@@ -267,18 +267,42 @@ class TelegramAuthorizationFlow:
     async def _complete(
         self, user_id: str, pending: _PendingAuthorization
     ) -> str:
-        if not await pending.client.is_user_authorized():
-            await self._discard(user_id)
-            raise PermissionError("Telegram did not authorize this account")
         pending.session_authorized = True
         return await self._persist_authorized_session(user_id, pending)
+
+    async def _assert_account_identity(
+        self, user_id: str, pending: _PendingAuthorization
+    ) -> None:
+        if not await pending.client.is_user_authorized():
+            raise PermissionError("Telegram did not authorize this account")
+
+        get_me = getattr(pending.client, "get_me", None)
+        if not callable(get_me):
+            raise PermissionError("Telegram account identity cannot be verified")
+
+        account = await get_me()
+        account_id = getattr(account, "id", None)
+        if type(account_id) is not int or account_id != int(user_id):
+            raise PermissionError(
+                "connected Telegram account does not match the requesting user"
+            )
 
     async def _persist_authorized_session(
         self, user_id: str, pending: _PendingAuthorization
     ) -> str:
-        if not await pending.client.is_user_authorized():
+        try:
+            await self._assert_account_identity(user_id, pending)
+        except PermissionError:
             await self._discard(user_id)
-            raise PermissionError("Telegram did not authorize this account")
+            raise
+        except Exception:
+            # If Telegram temporarily cannot return the account identity, keep
+            # only the encrypted short-lived checkpoint and retry verification.
+            try:
+                await self._persist(user_id, pending)
+            except Exception:
+                pass
+            return "persistence_pending"
 
         session_string = pending.client.session.save()
         if not isinstance(session_string, str) or not session_string:
@@ -318,5 +342,9 @@ class TelegramAuthorizationFlow:
 
     @staticmethod
     def _validate_user(user_id: str) -> None:
-        if not isinstance(user_id, str) or not user_id or len(user_id) > 128:
-            raise ValueError("valid user_id is required")
+        if (
+            not isinstance(user_id, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,15}", user_id)
+            or int(user_id) > (2**52 - 1)
+        ):
+            raise ValueError("user_id must be a positive canonical Telegram user ID")
