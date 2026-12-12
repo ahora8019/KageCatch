@@ -1,7 +1,7 @@
 # KageCatch
 
 <p align="center">
-  <strong>A Telegram-first character recognition and manual-review system.</strong><br/>
+  <strong>A Telegram-native signal-to-action system for character recognition, human review, and safety-gated execution.</strong><br/>
   Private access · Cloudflare control plane · Python execution core
 </p>
 
@@ -17,7 +17,7 @@
   <a href="https://github.com/ahora8019/KageCatch/issues">Issues</a>
 </p>
 
-KageCatch is a private, Telegram-first system for detecting character appearances in qualifying media and routing uncertain results through a manual-review workflow. Access is invitation-based, and privileged controls remain inside the Telegram bot.
+KageCatch observes configured Telegram sources, qualifies incoming events, recognizes relevant media and character context, routes uncertain results through human review, and allows downstream actions only through explicit safety gates. Its single-owner profile keeps control inside Telegram and removes multi-user administration from the owner's interface. Access is invitation-based, and privileged controls remain inside the Telegram bot.
 
 ## Core components
 
@@ -118,5 +118,5 @@ The `docs/` directory contains project decisions and operational guidance. Histo
 ---
 
 <p align="center">
-  <sub>Recognize carefully. Review explicitly. Execute only with authorization.</sub>
+  <sub>Observe precisely. Review deliberately. Execute only when authorized.</sub>
 </p>
