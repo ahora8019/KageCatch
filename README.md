@@ -70,7 +70,7 @@ Telegram bot conversations are not end-to-end encrypted. The login flow can invo
 
 KageCatch can be deployed in a single-owner mode that restricts Control Bot access and Core session operations to one configured Telegram identity. Set Worker `SELF_USER_MODE=true` and configure `OWNER_TELEGRAM_ID` plus Core `KAGECATCH_SELF_USER_TELEGRAM_ID` with the same numeric ID. The profile disables invite-based member access and verifies the connected MTProto account identity before persisting its session.
 
-See the [Self-User deployment guide](docs/SELF_USER_MODE.md) for required settings, security limits, and checks. This mode does not enable Catch or imply production readiness.
+See the [Self-User deployment guide](docs/SELF_USER_MODE.md) for required settings, security limits, and checks. This mode does not enable Catch or imply production readiness. See [KageCatch Product Identity](docs/PRODUCT_IDENTITY.md) and the [repository audit](docs/REPOSITORY_AUDIT_2026-12-12.md) for the product's UI principles and current engineering risks.
 
 ## Development
 
