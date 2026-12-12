@@ -1,4 +1,5 @@
 import { enqueuePanelRequestAndDispatch, processPanelQueue, handlePanelCallback } from "./panel_queue.mjs";
+import { handleSelfUserMiniAppApi, selfUserMiniAppPage } from "./self_user_miniapp.mjs";
 import { buildLoginCodeKeyboard, maskLoginCode, parseLoginCodeCallback, validatePhoneNumber } from "./telegram_login_ui.mjs";
 import { TelegramApiError, waitForTelegramSendPermit, waitForTelegramChatPermit, recordTelegramApiFailure, assertTelegramChatCircuitClosed, recordTelegramChatApiFailure, recordTelegramChatApiSuccess, getTelegramSafetySnapshot, recoverTelegramGlobalPause, recoverTelegramChatCircuit, isTelegramMutatingMethod, isValidTelegramMethod } from "./telegram_safety.mjs";
 const WEBHOOK_PATH = "/webhook";
@@ -200,6 +201,44 @@ export function resolveRole(userId, ownerTelegramId, storedRole = "DENIED", stat
   if (selfUserMode) return "DENIED";
   return storedRole === "MEMBER" ? "MEMBER" : "DENIED";
 }
+
+export function buildSelfUserDashboardKeyboard(env = {}) {
+  const link = (value) => {
+    if (typeof value !== "string") return null;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" ? url.href : null;
+    } catch { return null; }
+  };
+  const messenger = link(env.SELF_USER_MESSENGER_URL);
+  const channel = link(env.SELF_USER_CHANNEL_URL);
+  const group = link(env.SELF_USER_GROUP_URL);
+  const miniApp = link(env.SELF_USER_MINIAPP_URL);
+  return { inline_keyboard: [
+    [
+      { text: "🟢 روشن کردن", callback_data: "catch:on", style: "success" },
+      { text: "🔴 خاموش کردن", callback_data: "catch:off", style: "danger" },
+    ],
+    [{ text: "🔄 راه‌اندازی دوباره", callback_data: "self:restart", style: "danger" }],
+    [
+      { text: "📊 آمار کامل", callback_data: "self:stats", style: "primary" },
+      { text: "⟳ بروزرسانی", callback_data: "self:refresh" },
+    ],
+    [
+      messenger ? { text: "💬 پیام‌رسان اختصاصی", url: messenger } : { text: "💬 پیام‌رسان اختصاصی", callback_data: "self:messenger" },
+      { text: "♻️ بازیابی حساب", callback_data: "self:recover" },
+    ],
+    [
+      { text: "🏠 منوی اصلی", callback_data: "menu:main" },
+      channel ? { text: "📢 کانال ما", url: channel } : { text: "📢 کانال ما", callback_data: "self:channel" },
+      group ? { text: "👥 گروه ما", url: group } : { text: "👥 گروه ما", callback_data: "self:group" },
+    ],
+    [miniApp
+      ? { text: "📱 باز کردن پنل گرافیکی", web_app: { url: miniApp }, style: "primary" }
+      : { text: "📱 پنل گرافیکی (تنظیم نشده)", callback_data: "self:miniapp" }],
+  ] };
+}
+
 const BACK_MENU = { inline_keyboard: [[{ text: "⬅️ منوی اصلی", callback_data: "menu:main" }]] };
 
 export function resolveCallback(data) {
@@ -961,6 +1000,47 @@ async function handleCallback(callback, env) {
       return;
     }
   }
+
+  // Self-User controls are owner-only and never expose multi-user administration.
+  if (env.SELF_USER_MODE === "true" && role === "OWNER") {
+    let actionResult = null;
+    if (callback.data === "catch:on") {
+      if (env.SELF_USER_CATCH_ENABLE_APPROVED !== "true") {
+        await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "روشن‌کردن موتور تا تأیید ایمنی قفل است.", show_alert: true });
+        return;
+      }
+      actionResult = await coreRequest(env, "PUT", "/v1/accounts/" + callback.from.id + "/catch", { enabled: true });
+    } else if (callback.data === "catch:off") {
+      actionResult = await coreRequest(env, "PUT", "/v1/accounts/" + callback.from.id + "/catch", { enabled: false });
+    } else if (callback.data === "self:restart" || callback.data === "self:recover") {
+      actionResult = await coreRequest(env, "POST", "/v1/accounts/" + callback.from.id + "/reconnect");
+    } else if (callback.data === "self:stats" || callback.data === "self:refresh" || callback.data === "menu:main") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      const dashboard = await buildMainDashboard(env, callback.from, role, true);
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: dashboard.text, reply_markup: dashboard.reply_markup,
+      });
+      return;
+    } else if (["self:messenger", "self:channel", "self:group", "self:miniapp"].includes(callback.data)) {
+      const label = callback.data === "self:messenger" ? "پیام‌رسان اختصاصی"
+        : callback.data === "self:channel" ? "کانال" : callback.data === "self:group" ? "گروه" : "Mini App";
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: label + " هنوز پیکربندی نشده است.", show_alert: true }); } catch {}
+      return;
+    }
+    if (actionResult) {
+      const ok = actionResult.status >= 200 && actionResult.status < 300;
+      const message = ok ? "درخواست انجام شد." : actionResult.data?.detail || actionResult.data?.error || "درخواست انجام نشد.";
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: message, show_alert: !ok }); } catch {}
+      const dashboard = await buildMainDashboard(env, callback.from, role, true);
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: dashboard.text, reply_markup: dashboard.reply_markup,
+      });
+      return;
+    }
+  }
+
   // Acknowledge before Core/Durable Object work so Telegram does not time out long monitoring callbacks.
   try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
   try { await registryRequest(env, '/activity/record', { telegramUserId: callback.from.id, action: callback.data || 'message', firstName: callback.from.first_name, username: callback.from.username }); } catch {}
@@ -1006,6 +1086,41 @@ function logWebhookFailure(stage, updateId, error) {
 }
 
 async function buildMainDashboard(env, telegramUser, role, selfUserMode = false) {
+  if (selfUserMode) {
+    const userId = String(telegramUser?.id || "");
+    const [account, health] = await Promise.all([
+      coreRequest(env, "GET", "/v1/accounts/" + userId),
+      coreRequest(env, "GET", "/v1/health"),
+    ]);
+    const connected = account.status >= 200 && account.status < 300 && account.data?.connected === true;
+    let catchState = { enabled: false, execution_ready: false };
+    if (connected) {
+      const current = await coreRequest(env, "GET", "/v1/accounts/" + userId + "/catch");
+      if (current.status >= 200 && current.status < 300) catchState = current.data;
+    }
+    const coreStatus = health.status >= 200 && health.status < 300 ? "🟢 آنلاین" : "🔴 در دسترس نیست";
+    const modeStatus = catchState.enabled ? "🟢 روشن" : "🔴 خاموش";
+    const execution = catchState.execution_ready ? "آماده" : "قفل ایمنی فعال";
+    return {
+      text: [
+        "🌸 SAFIR SELF | پنل شخصی",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "وضعیت: " + (connected ? "🟢 حساب متصل" : "🔴 حساب متصل نیست"),
+        "شماره: در Core فعلی ثبت نشده",
+        "هستهٔ Python: " + coreStatus,
+        "حالت Catch: " + modeStatus,
+        "آمادگی اجرا: " + execution,
+        "سکهٔ باقی‌مانده: در Core ثبت نشده",
+        "زمان باقی‌مانده: در Core ثبت نشده",
+        "مصرف روشن/خاموش: در Core ثبت نشده",
+        "هزینهٔ روشن‌کردن: تعریف نشده",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "برای اتصال حساب یا بازکردن پنل گرافیکی، گزینهٔ مربوط را انتخاب کن.",
+        "می‌توانی /panel را هم بفرستی.",
+      ].join("\n"),
+      reply_markup: buildSelfUserDashboardKeyboard(env),
+    };
+  }
   const displayName = String(telegramUser?.first_name || telegramUser?.username || "کاربر").trim().slice(0, 64);
   let coreStatus = "نامشخص";
   if (env.CORE_API_URL && env.CORE_API_SECRET) {
@@ -1558,6 +1673,8 @@ export default {
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/miniapp" && request.method === "GET") return selfUserMiniAppPage();
+    if (url.pathname === "/miniapp/api") return handleSelfUserMiniAppApi(request, env);
     if (url.pathname === "/admin/setup-webhook") return manualWebhookSetup(request, env);
     if (url.pathname === "/health" && request.method === "GET") return health(env);
     if (url.pathname === "/internal/panel-requests") {
