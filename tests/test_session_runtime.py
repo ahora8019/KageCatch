@@ -203,6 +203,55 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await runtime.get_client("user-a"))
         self.assertEqual(runtime.active_user_count, 0)
 
+    async def test_self_user_runtime_rejects_other_accounts_before_loading_sessions(self):
+        class CountingManager(FakeSessionManager):
+            def __init__(self):
+                super().__init__({"owner": "owner-session", "other": "other-session"})
+                self.loaded = []
+
+            async def load_session(self, user_id):
+                self.loaded.append(user_id)
+                return await super().load_session(user_id)
+
+        manager = CountingManager()
+        runtime = SessionRuntime(
+            session_manager=manager,
+            client_factory=lambda session: FakeClient(),
+            allowed_user_ids={"owner"},
+        )
+
+        with self.assertRaises(PermissionError):
+            await runtime.connect_user("other")
+
+        self.assertEqual(manager.loaded, [])
+        self.assertEqual(runtime.active_user_count, 0)
+        self.assertEqual(await runtime.connect_user("owner") is not None, True)
+
+    async def test_self_user_startup_restoration_ignores_unowned_saved_sessions(self):
+        manager = FakeSessionManager({
+            "owner": "owner-session",
+            "other": "other-session",
+        })
+
+        async def list_user_ids():
+            return list(manager.sessions)
+
+        manager.list_user_ids = list_user_ids
+        connected_sessions = []
+        runtime = SessionRuntime(
+            session_manager=manager,
+            client_factory=lambda session: connected_sessions.append(session) or FakeClient(),
+            allowed_user_ids={"owner"},
+        )
+
+        result = await runtime.restore_saved_sessions()
+
+        self.assertEqual(result, {"connected": 1, "failed": 0})
+        self.assertEqual(connected_sessions, ["owner-session"])
+        self.assertEqual(runtime.active_user_count, 1)
+        with self.assertRaises(PermissionError):
+            await runtime.get_client("other")
+
     async def test_revoke_does_not_delete_session_when_disconnect_fails(self):
         class FailOnceClient(FakeClient):
             def __init__(self):
