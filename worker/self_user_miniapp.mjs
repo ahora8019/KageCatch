@@ -1,4 +1,4 @@
-const PAGE = String.raw\`<!doctype html>
+const PAGE = String.raw`<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -120,7 +120,7 @@ main{max-width:560px;margin:auto}.top{display:flex;align-items:center;justify-co
  refresh();
 })();
 </script>
-</body></html>\`;
+</body></html>`;
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
