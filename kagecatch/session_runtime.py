@@ -27,10 +27,17 @@ class SessionRuntime:
         session_manager: SessionManager,
         client_factory: ClientFactory,
         handler_registrar=None,
+        allowed_user_ids: set[str] | frozenset[str] | None = None,
     ) -> None:
         self._session_manager = session_manager
         self._client_factory = client_factory
         self._handler_registrar = handler_registrar
+        self._allowed_user_ids = (
+            None if allowed_user_ids is None else frozenset(allowed_user_ids)
+        )
+        if self._allowed_user_ids is not None:
+            for allowed_user_id in self._allowed_user_ids:
+                SessionManager._validate_user(allowed_user_id)
         self._clients: dict[str, RuntimeClient] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._locks_guard = asyncio.Lock()
@@ -41,6 +48,8 @@ class SessionRuntime:
 
     async def _user_lock(self, user_id: str) -> asyncio.Lock:
         SessionManager._validate_user(user_id)
+        if self._allowed_user_ids is not None and user_id not in self._allowed_user_ids:
+            raise PermissionError("account is outside the configured Self-User identity")
         async with self._locks_guard:
             return self._locks.setdefault(user_id, asyncio.Lock())
 
@@ -82,6 +91,11 @@ class SessionRuntime:
         if list_user_ids is None:
             raise RuntimeError("session manager does not support session restoration")
         user_ids = await list_user_ids()
+        if self._allowed_user_ids is not None:
+            user_ids = [
+                user_id for user_id in user_ids
+                if user_id in self._allowed_user_ids
+            ]
         connected = 0
         failed = 0
         for user_id in user_ids:
