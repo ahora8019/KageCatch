@@ -235,15 +235,17 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
 }
 
 export function buildSelfUserCategoriesKeyboard() {
+  // KageCatch's own product map: each destination names a real system domain,
+  // not a generic automation-bot feature catalogue.
   const categories = [
-    ["نظارت و امنیت ◇", "self:category:security"],
-    ["خودکارسازی ↻", "self:category:automation"],
-    ["انتشار و تبلیغات ✦", "self:category:publishing"],
-    ["دانلودها ↓", "self:category:downloads"],
-    ["ظاهر ❖", "self:category:appearance"],
-    ["روابط ♡", "self:category:relations"],
-    ["ابزارها ⌘", "self:category:tools"],
-    ["بازی‌ها ♠", "self:category:games"],
+    ["حساب و نشست ◈", "self:category:account"],
+    ["سلامت هسته ⌁", "self:category:health"],
+    ["موتور Catch 🎯", "self:category:catch"],
+    ["مقصدها و منابع ⛭", "self:category:targets"],
+    ["صف بازبینی ◷", "self:category:review"],
+    ["ایمنی و حریم خصوصی ◇", "self:category:security"],
+    ["گزارش عملیات ▤", "self:category:stats"],
+    ["تنظیمات و راهنما ⚙", "self:category:settings"],
   ];
   return { inline_keyboard: [
     [ { text: categories[0][0], callback_data: categories[0][1], style: "primary" }, { text: categories[1][0], callback_data: categories[1][1], style: "primary" } ],
@@ -1050,15 +1052,36 @@ async function handleCallback(callback, env) {
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
       await telegramApi(env, "editMessageText", {
         chat_id: chat.id, message_id: callback.message.message_id,
-        text: "🌸 SAFIR SELF | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:",
+        text: "🌸 KAGECATCH | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:",
         reply_markup: buildSelfUserCategoriesKeyboard(),
       });
       return;
     } else if (callback.data.startsWith("self:category:")) {
       const category = callback.data.slice("self:category:".length);
-      const labels = { security: "نظارت و امنیت", automation: "خودکارسازی", publishing: "انتشار و تبلیغات", downloads: "دانلودها", appearance: "ظاهر", relations: "روابط", tools: "ابزارها", games: "بازی‌ها" };
-      const label = labels[category];
-      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: label ? "این بخش هنوز در حال توسعه است." : "بخش نامعتبر است.", show_alert: true }); } catch {}
+      const routes = {
+        account: "account:open",
+        health: "catch:engine",
+        catch: "catch:open",
+        targets: "bots:open",
+        review: null,
+        security: "security:open",
+        stats: "stats:open",
+        settings: "settings:open",
+      };
+      if (!(category in routes)) {
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "بخش نامعتبر است.", show_alert: true }); } catch {}
+        return;
+      }
+      if (category === "review") {
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "صف بازبینی در Core موجود است؛ رابط مرور و تصمیم‌گیری مالک هنوز به پنل متصل نشده است.", show_alert: true }); } catch {}
+        return;
+      }
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      const page = resolveCallback(routes[category]);
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: page.text, reply_markup: page.keyboard,
+      });
       return;
     } else if (callback.data === "self:enable-all") {
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "فعال‌سازی ۲۰ بخش تا تکمیل و تأیید ایمنی غیرفعال است.", show_alert: true }); } catch {}
@@ -1147,7 +1170,7 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
     const execution = catchState.execution_ready ? "آماده" : "قفل ایمنی فعال";
     return {
       text: [
-        "🌸 SAFIR SELF | پنل شخصی",
+        "🌸 KAGECATCH | پنل شخصی",
         "━━━━━━━━━━━━━━━━━━━━",
         "وضعیت: " + (connected ? "🟢 حساب متصل" : "🔴 حساب متصل نیست"),
         "شماره: در Core فعلی ثبت نشده",
@@ -1194,7 +1217,7 @@ async function sendSelfUserGuide(env, chatId) {
     const parsed = new URL(configured);
     if (parsed.protocol === "https:") mediaUrl = parsed.href;
   } catch {}
-  const caption = "📱 پنل شخصی Safir Self\n\nبرای بازکردن پنل، دکمهٔ «پنل» را بزن یا دستور /panel را بفرست.";
+  const caption = "📱 پنل شخصی KageCatch\n\nبرای بازکردن پنل، دکمهٔ «پنل» را بزن یا دستور /panel را بفرست.";
   if (!mediaUrl) {
     await telegramApi(env, "sendMessage", { chat_id: chatId, text: caption });
     return;
@@ -1259,7 +1282,7 @@ async function handleWebhook(request, env) {
         const reply = denied
           ? { text: env.SELF_USER_MODE === "true" ? "⛔ Access Denied · این پنل فقط برای مالک پیکربندی‌شده است." : actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
           : env.SELF_USER_MODE === "true" && role === "OWNER" && panelRequested
-            ? { text: "🌸 SAFIR SELF | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:", reply_markup: buildSelfUserCategoriesKeyboard() }
+            ? { text: "🌸 KAGECATCH | منوی اصلی\n\nبخش موردنظرت را انتخاب کن:", reply_markup: buildSelfUserCategoriesKeyboard() }
             : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
         if (env.SELF_USER_MODE === "true" && role === "OWNER") {
