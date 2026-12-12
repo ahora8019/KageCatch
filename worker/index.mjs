@@ -1083,7 +1083,7 @@ async function handleWebhook(request, env) {
       return new Response("OK", { status: 200 });
     }
     const actor = await getTelegramUser(env, message.from.id);
-    const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status);
+    const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
     if (role === 'BLOCKED' || role === 'DENIED') {
       await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: "⛔ ابتدا باید دسترسی شما توسط Owner فعال شود." });
       return new Response("OK", { status: 200 });
