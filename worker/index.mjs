@@ -935,7 +935,7 @@ async function handleCallback(callback, env) {
   const actor = await getTelegramUser(env, callback.from.id);
   const role = resolveRole(callback.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
   if (role === 'BLOCKED' || role === 'DENIED') {
-    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ دسترسی شما مجاز نیست.", show_alert: true });
+    await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ Access Denied · دسترسی مجاز نیست.", show_alert: true });
     return;
   }
   if (callback.data?.startsWith('owner:') && role !== 'OWNER') {
@@ -1208,7 +1208,7 @@ async function handleWebhook(request, env) {
         const role = resolveRole(message.from.id, env.OWNER_TELEGRAM_ID, actor?.role, actor?.status, env.SELF_USER_MODE === "true");
         if (actor && role !== 'DENIED' && role !== 'BLOCKED') { try { await registryRequest(env, '/activity/record', { telegramUserId: message.from.id, action: command === '/panel' ? 'panel' : 'start', firstName: message.from.first_name, username: message.from.username }); } catch {} }
         const reply = role === 'BLOCKED' || role === 'DENIED'
-          ? { text: actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
+          ? { text: env.SELF_USER_MODE === "true" ? "⛔ Access Denied · این پنل فقط برای مالک پیکربندی‌شده است." : actor ? "⛔ دسترسی شما به KageCatch فعال نیست. با Owner تماس بگیر." : "🔐 برای ورود به KageCatch به لینک دعوت نیاز داری. از Owner درخواست دعوت کن." }
           : await buildMainDashboard(env, message.from, role, env.SELF_USER_MODE === "true");
         await telegramApi(env, "sendMessage", { chat_id: message.chat.id, ...reply });
         if (env.SELF_USER_MODE === "true" && role === "OWNER") {
