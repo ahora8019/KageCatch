@@ -1,5 +1,4 @@
 import { enqueuePanelRequestAndDispatch, processPanelQueue, handlePanelCallback } from "./panel_queue.mjs";
-import { handleSelfUserMiniAppApi, selfUserMiniAppPage } from "./self_user_miniapp.mjs";
 import { buildLoginCodeKeyboard, maskLoginCode, parseLoginCodeCallback, validatePhoneNumber } from "./telegram_login_ui.mjs";
 import { TelegramApiError, waitForTelegramSendPermit, waitForTelegramChatPermit, recordTelegramApiFailure, assertTelegramChatCircuitClosed, recordTelegramChatApiFailure, recordTelegramChatApiSuccess, getTelegramSafetySnapshot, recoverTelegramGlobalPause, recoverTelegramChatCircuit, isTelegramMutatingMethod, isValidTelegramMethod } from "./telegram_safety.mjs";
 const WEBHOOK_PATH = "/webhook";
@@ -213,30 +212,55 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
   const messenger = link(env.SELF_USER_MESSENGER_URL);
   const channel = link(env.SELF_USER_CHANNEL_URL);
   const group = link(env.SELF_USER_GROUP_URL);
-  const miniApp = link(env.SELF_USER_MINIAPP_URL);
   return { inline_keyboard: [
     [
-      { text: "🟢 روشن کردن", callback_data: "catch:on", style: "success" },
-      { text: "🔴 خاموش کردن", callback_data: "catch:off", style: "danger" },
+      { text: "روشن کردن ⏻", callback_data: "catch:on", style: "success" },
+      { text: "خاموش کردن ⏻", callback_data: "catch:off", style: "danger" },
     ],
-    [{ text: "🔄 راه‌اندازی دوباره", callback_data: "self:restart", style: "danger" }],
+    [{ text: "راه‌اندازی دوباره 🔄", callback_data: "self:restart", style: "danger" }],
     [
-      { text: "📊 آمار کامل", callback_data: "self:stats", style: "primary" },
-      { text: "⟳ بروزرسانی", callback_data: "self:refresh" },
-    ],
-    [
-      messenger ? { text: "💬 پیام‌رسان اختصاصی", url: messenger } : { text: "💬 پیام‌رسان اختصاصی", callback_data: "self:messenger" },
-      { text: "♻️ بازیابی حساب", callback_data: "self:recover" },
+      { text: "آمار کامل 📊", callback_data: "self:stats", style: "primary" },
+      { text: "بروزرسانی 🔄", callback_data: "self:refresh" },
     ],
     [
-      { text: "🏠 منوی اصلی", callback_data: "menu:main" },
-      channel ? { text: "📢 کانال ما", url: channel } : { text: "📢 کانال ما", callback_data: "self:channel" },
-      group ? { text: "👥 گروه ما", url: group } : { text: "👥 گروه ما", callback_data: "self:group" },
+      messenger ? { text: "پیام‌رسان اختصاصی 💬", url: messenger } : { text: "پیام‌رسان اختصاصی 💬", callback_data: "self:messenger" },
     ],
-    [miniApp
-      ? { text: "📱 باز کردن پنل گرافیکی", web_app: { url: miniApp }, style: "primary" }
-      : { text: "📱 پنل گرافیکی (تنظیم نشده)", callback_data: "self:miniapp" }],
+    [{ text: "بازیابی حساب 🗝️", callback_data: "self:recover" }],
+    [
+      { text: "منوی اصلی 🏠", callback_data: "menu:main" },
+      channel ? { text: "کانال ما 👥", url: channel } : { text: "کانال ما 👥", callback_data: "self:channel" },
+      group ? { text: "گروه ما 👥", url: group } : { text: "گروه ما 👥", callback_data: "self:group" },
+    ],
   ] };
+}
+
+export function buildSelfUserCategoriesKeyboard() {
+  const categories = [
+    ["نظارت و امنیت ◇", "self:category:security"],
+    ["خودکارسازی ↻", "self:category:automation"],
+    ["انتشار و تبلیغات ✦", "self:category:publishing"],
+    ["دانلودها ↓", "self:category:downloads"],
+    ["ظاهر ❖", "self:category:appearance"],
+    ["روابط ♡", "self:category:relations"],
+    ["ابزارها ⌘", "self:category:tools"],
+    ["بازی‌ها ♠", "self:category:games"],
+  ];
+  return { inline_keyboard: [
+    [ { text: categories[0][0], callback_data: categories[0][1], style: "primary" }, { text: categories[1][0], callback_data: categories[1][1], style: "primary" } ],
+    [ { text: categories[2][0], callback_data: categories[2][1], style: "primary" }, { text: categories[3][0], callback_data: categories[3][1], style: "primary" } ],
+    [ { text: categories[4][0], callback_data: categories[4][1], style: "primary" }, { text: categories[5][0], callback_data: categories[5][1], style: "primary" } ],
+    [ { text: categories[6][0], callback_data: categories[6][1], style: "primary" }, { text: categories[7][0], callback_data: categories[7][1], style: "primary" } ],
+    [{ text: "روشن کردن ۲۰ بخش ⚡", callback_data: "self:enable-all", style: "success" }],
+    [
+      { text: "راهنما ؟", callback_data: "self:help" },
+      { text: "زبان ⇄", callback_data: "self:language" },
+      { text: "بستن ✕", callback_data: "self:close" },
+    ],
+  ] };
+}
+
+export function buildSelfUserReplyKeyboard() {
+  return { keyboard: [[{ text: "پنل" }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: "یک دستور یا پیام بفرستید…" };
 }
 
 const BACK_MENU = { inline_keyboard: [[{ text: "⬅️ منوی اصلی", callback_data: "menu:main" }]] };
@@ -1115,8 +1139,7 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
         "مصرف روشن/خاموش: در Core ثبت نشده",
         "هزینهٔ روشن‌کردن: تعریف نشده",
         "━━━━━━━━━━━━━━━━━━━━",
-        "برای اتصال حساب یا بازکردن پنل گرافیکی، گزینهٔ مربوط را انتخاب کن.",
-        "می‌توانی /panel را هم بفرستی.",
+        "برای مدیریت بخش‌ها، دکمهٔ «پنل» یا /panel را بزن.",
       ].join("\n"),
       reply_markup: buildSelfUserDashboardKeyboard(env),
     };
@@ -1151,7 +1174,7 @@ async function sendSelfUserGuide(env, chatId) {
     const parsed = new URL(configured);
     if (parsed.protocol === "https:") mediaUrl = parsed.href;
   } catch {}
-  const caption = "📱 راهنمای Safir Self\n\nبرای بازکردن پنل گرافیکی، دکمهٔ «پنل گرافیکی» را بزن یا دستور /panel را بفرست.";
+  const caption = "📱 پنل شخصی Safir Self\n\nبرای بازکردن پنل، دکمهٔ «پنل» را بزن یا دستور /panel را بفرست.";
   if (!mediaUrl) {
     await telegramApi(env, "sendMessage", { chat_id: chatId, text: caption });
     return;
@@ -1700,8 +1723,6 @@ export default {
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/miniapp" && request.method === "GET") return selfUserMiniAppPage();
-    if (url.pathname === "/miniapp/api") return handleSelfUserMiniAppApi(request, env);
     if (url.pathname === "/admin/setup-webhook") return manualWebhookSetup(request, env);
     if (url.pathname === "/health" && request.method === "GET") return health(env);
     if (url.pathname === "/internal/panel-requests") {
