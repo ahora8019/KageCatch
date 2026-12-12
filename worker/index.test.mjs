@@ -1663,3 +1663,27 @@ test("Catch target list never presents frozen or unimplemented targets as ready"
   assert.match(targets.text, /HentaCatcherBot.*آماده نیست/);
   assert.match(targets.text, /Character_Catcher_Bot.*آماده نیست/);
 });
+
+
+test("Self-User mode grants only the configured owner and denies invite-based members", () => {
+  assert.equal(resolveRole(1001, "1001", "MEMBER", "active", true), "OWNER");
+  assert.equal(resolveRole(1002, "1001", "MEMBER", "active", true), "DENIED");
+  assert.equal(resolveRole(1002, "1001", "MEMBER", "blocked", true), "BLOCKED");
+  assert.equal(resolveRole(1002, "1001", "DENIED", "active", true), "DENIED");
+});
+
+test("Self-User owner menu omits member, invitation, monitoring and broadcast controls", () => {
+  const callbacks = buildRoleMenu("OWNER", true).inline_keyboard
+    .flat()
+    .map((button) => button.callback_data)
+    .filter(Boolean);
+
+  assert.ok(callbacks.includes("owner:stats"));
+  assert.ok(callbacks.includes("owner:settings"));
+  assert.ok(callbacks.includes("owner:safety"));
+  assert.ok(callbacks.includes("owner:emergency"));
+  assert.ok(!callbacks.includes("owner:members"));
+  assert.ok(!callbacks.includes("owner:invites"));
+  assert.ok(!callbacks.includes("owner:monitor"));
+  assert.ok(!callbacks.includes("owner:broadcast"));
+});
