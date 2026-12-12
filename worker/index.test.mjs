@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -1686,4 +1686,27 @@ test("Self-User owner menu omits member, invitation, monitoring and broadcast co
   assert.ok(!callbacks.includes("owner:invites"));
   assert.ok(!callbacks.includes("owner:monitor"));
   assert.ok(!callbacks.includes("owner:broadcast"));
+});
+
+test("Self-User dashboard matches the Telegram-native chat layout without Web Apps", () => {
+  const keyboard = buildSelfUserDashboardKeyboard({
+    SELF_USER_CHANNEL_URL: "https://t.me/example_channel",
+    SELF_USER_GROUP_URL: "https://t.me/example_group",
+  });
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(keyboard.inline_keyboard.length, 6);
+  assert.ok(buttons.some(button => button.callback_data === "catch:on" && button.style === "success"));
+  assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
+  assert.ok(buttons.every(button => !button.web_app));
+  assert.ok(buttons.some(button => button.callback_data === "self:recover"));
+  assert.ok(!buttons.some(button => /members|invites|broadcast|monitor/.test(button.callback_data || "")));
+});
+
+test("Self-User category menu is an eight-section native inline keyboard", () => {
+  const keyboard = buildSelfUserCategoriesKeyboard();
+  assert.equal(keyboard.inline_keyboard.length, 6);
+  assert.equal(keyboard.inline_keyboard.slice(0, 4).flat().length, 8);
+  assert.ok(keyboard.inline_keyboard.flat().some(button => button.callback_data === "self:enable-all" && button.style === "success"));
+  assert.ok(keyboard.inline_keyboard.flat().every(button => !button.web_app));
+  assert.deepEqual(buildSelfUserReplyKeyboard().keyboard, [[{ text: "پنل" }]]);
 });
