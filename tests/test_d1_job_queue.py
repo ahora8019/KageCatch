@@ -76,6 +76,29 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             D1JobQueue(BASE_URL, "short")
 
+    async def test_stale_completion_is_rejected_by_remote_queue(self):
+        async def handler(request):
+            payload = json.loads(request.content)
+            self.assertEqual(payload["action"], "complete")
+            self.assertEqual(payload["worker_id"], "worker-a")
+            self.assertEqual(payload["lease_generation"], 3)
+            return httpx.Response(403, json={"error": "lease_not_owned"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            queue = D1JobQueue(BASE_URL, SECRET, client=client)
+            with self.assertRaises(httpx.HTTPStatusError):
+                await queue.complete("job-1", "worker-a", lease_generation=3)
+
+    async def test_recovery_endpoint_returns_recovered_count(self):
+        async def handler(request):
+            payload = json.loads(request.content)
+            self.assertEqual(payload, {"action": "recover_expired"})
+            return httpx.Response(200, json={"recovered": 2})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            queue = D1JobQueue(BASE_URL, SECRET, client=client)
+            self.assertEqual(await queue.recover_expired(), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
