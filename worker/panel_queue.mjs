@@ -140,9 +140,10 @@ export async function processPanelQueue(env, sendTelegram) {
       });
       const messageId = sent?.message_id;
       if (!Number.isSafeInteger(messageId) || messageId <= 0) throw new Error("invalid_telegram_message");
-      await env.KAGECATCH_DB.prepare(
+      const completion = await env.KAGECATCH_DB.prepare(
         "UPDATE panel_requests SET status = 'completed', panel_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'processing'"
       ).bind(messageId, row.request_id).run();
+      if (completion?.meta?.changes !== 1) throw new Error("completion_transition_lost");
       processed += 1;
     } catch {
       const nextStatus = row.attempts >= 3 ? "failed" : "pending";
