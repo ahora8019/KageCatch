@@ -99,6 +99,17 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
             queue = D1JobQueue(BASE_URL, SECRET, client=client)
             self.assertEqual(await queue.recover_expired(), 2)
 
+    async def test_recovery_endpoint_rejects_non_integer_count(self):
+        async def handler(request):
+            payload = json.loads(request.content)
+            self.assertEqual(payload, {"action": "recover_expired"})
+            return httpx.Response(200, json={"recovered": "two"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            queue = D1JobQueue(BASE_URL, SECRET, client=client)
+            with self.assertRaises((TypeError, ValueError)):
+                await queue.recover_expired()
+
 
 if __name__ == "__main__":
     unittest.main()
