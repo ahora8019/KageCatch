@@ -556,7 +556,7 @@ async function health(env) {
       last_telegram_error_at: Number.isSafeInteger(webhook.last_error_date)
         ? new Date(webhook.last_error_date * 1000).toISOString()
         : null,
-      d1_storage: d1RequiredTables === 3 ? "ready" : d1RequiredTables === null ? "unavailable" : "schema_incomplete",
+      d1_storage: d1RequiredTables === requiredD1Tables.length ? "ready" : d1RequiredTables === null ? "unavailable" : "schema_incomplete",
       d1_required_tables: d1RequiredTables,
       d1_tables: d1?.tableNames ?? [],
       d1_migration_count: d1?.migrationNames?.length ?? null,
