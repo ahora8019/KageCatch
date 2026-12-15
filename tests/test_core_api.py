@@ -366,6 +366,8 @@ class CoreApiTests(unittest.TestCase):
         payload = response.json()
         self.assertFalse(payload["engine_enabled"])
         self.assertFalse(payload["admission_configured"])
+        self.assertEqual(payload["character_catalog_size"], 0)
+        self.assertFalse(payload["response_verifier_configured"])
         self.assertFalse(payload["dispatch_ready"])
         self.assertEqual(payload["mode"], "unavailable")
         self.assertEqual({target["source"] for target in payload["targets"]}, {
