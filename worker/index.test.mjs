@@ -1811,3 +1811,80 @@ test("Self-User review resolution is owner-scoped, atomic, and only records a de
     /review_item_already_resolved/,
   );
 });
+
+
+test("Self-User review menu lists only the configured owner queue and records approval without dispatch", async () => {
+  const { ConnectionLinkStore } = await import("./index.mjs");
+  const store = new ConnectionLinkStore(createDurableObjectState());
+  const binding = {
+    idFromName: () => "connection-links-v1",
+    get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }),
+  };
+  await store.fetch(new Request("https://do.internal/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ telegramUserId: 1001, ownerTelegramId: "1001" }),
+  }));
+
+  const reviewId = "d".repeat(32);
+  const reviewDb = createFakeManualReviewDatabase();
+  reviewDb.rows.set(reviewId, {
+    review_id: reviewId, user_id: "1001", spawn_id: 77, anime_name: "Example Anime",
+    candidates_json: '["Alpha","Beta"]', created_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    status: "pending", selected_character: null,
+  });
+  const safetyDb = createTelegramSafetyDb();
+  const db = {
+    prepare(sql) {
+      return sql.includes("manual_review_items") ? reviewDb.prepare(sql) : safetyDb.prepare(sql);
+    },
+  };
+  const calls = [];
+  const env = {
+    SELF_USER_MODE: "true",
+    OWNER_TELEGRAM_ID: "1001",
+    CONNECT_LINKS: binding,
+    KAGECATCH_DB: db,
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+    FETCH: async (url, init) => {
+      const method = url.split("/").pop();
+      const payload = JSON.parse(init.body);
+      calls.push({ method, payload });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  const webhook = (id, data) => worker.fetch(new Request("https://kagecatch-control.ahora-project.workers.dev/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret" },
+    body: JSON.stringify({
+      update_id: id,
+      callback_query: {
+        id: "review-callback-" + id,
+        from: { id: 1001 },
+        message: { message_id: 12, chat: { id: 1001, type: "private" } },
+        data,
+      },
+    }),
+  }), env);
+
+  const opened = await webhook(801, "self:category:review");
+  assert.equal(opened.status, 200);
+  const queueView = calls.find((call) => call.method === "editMessageText");
+  assert.match(queueView.payload.text, /Example Anime/);
+  assert.match(queueView.payload.text, /Beta/);
+  const approveButton = queueView.payload.reply_markup.inline_keyboard.flat()
+    .find((button) => button.callback_data === "self:review:approve:" + reviewId + ":1");
+  assert.ok(approveButton);
+
+  calls.length = 0;
+  const approved = await webhook(802, approveButton.callback_data);
+  assert.equal(approved.status, 200);
+  assert.equal(reviewDb.rows.get(reviewId).status, "approved");
+  assert.equal(reviewDb.rows.get(reviewId).selected_character, "Beta");
+  assert.ok(calls.some((call) => call.method === "editMessageText" && /همهٔ موارد فعلی بررسی شدند/.test(call.payload.text)));
+  assert.equal(calls.some((call) => call.method === "sendMessage"), false);
+});
