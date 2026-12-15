@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { claimReplayNonce, cleanupExpiredReplayNonces } from "./replay_nonce.mjs";
+import { claimInternalNonce, claimReplayNonce, cleanupExpiredReplayNonces } from "./replay_nonce.mjs";
 
 function createReplayDb() {
   const rows = new Map();
@@ -71,4 +71,21 @@ test("invalid nonce and cleanup parameters fail closed", async () => {
   const db = createReplayDb();
   await assert.rejects(() => claimReplayNonce(db, "short"), /invalid_replay_nonce/);
   await assert.rejects(() => cleanupExpiredReplayNonces(db, { limit: 0 }), /invalid_replay_nonce_cleanup_options/);
+});
+
+
+test("D1 replay storage failure fails closed without falling back to another store", async () => {
+  let fallbackCalls = 0;
+  const env = {
+    KAGECATCH_DB: { prepare() { throw new Error("D1 unavailable"); } },
+    CONNECT_LINKS: {
+      idFromName() { fallbackCalls += 1; return "connection-links-v1"; },
+      get() { fallbackCalls += 1; return { fetch: async () => new Response("ok") }; },
+    },
+  };
+  await assert.rejects(
+    () => claimInternalNonce(env, "replay-nonce-fail-closed-001"),
+    /D1 unavailable/,
+  );
+  assert.equal(fallbackCalls, 0);
 });
