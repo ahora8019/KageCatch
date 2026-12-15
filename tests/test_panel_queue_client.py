@@ -52,10 +52,6 @@ class PanelQueueClientTests(unittest.IsolatedAsyncioTestCase):
         await queue.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     async def test_posts_private_saved_messages_request_only_to_same_owner(self):
         captured = {}
 
@@ -84,3 +80,7 @@ if __name__ == "__main__":
         with self.assertRaises(ValueError):
             await queue.enqueue(owner_id="12345", chat_id=54321, source_message_id=322)
         await queue.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
