@@ -81,6 +81,14 @@ class FakeReviewPipeline:
         return {"status": "review_queued"}
 
 
+class FakeDetector:
+    def __init__(self, detected):
+        self.detected = detected
+
+    async def detect(self, _event):
+        return self.detected
+
+
 class RuntimeEngineSmokeTests(unittest.IsolatedAsyncioTestCase):
     async def test_recognition_to_verified_dry_run_catch_path(self):
         catalog = load_character_catalog()
@@ -111,7 +119,7 @@ class RuntimeEngineSmokeTests(unittest.IsolatedAsyncioTestCase):
         )
         dry_run_adapter = DryRunCatchAdapter()
         pipeline = CatchPipeline(
-            detector=type("DetectedSpawn", (), {"detect": staticmethod(lambda _event: detected)})(),
+            detector=FakeDetector(detected),
             catch_engine=engine,
             adapter_factory=lambda user_id, incoming_event, spawn: dry_run_adapter,
             catch_is_enabled=lambda user_id: True,
