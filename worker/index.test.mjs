@@ -41,7 +41,7 @@ test("unknown callback is rejected safely", () => {
 
 test("/start uses the minimal KageCatch control-center heading", () => {
   const start = commandReply("/start");
-  assert.match(start.text, /🌸 ━━━ KAGECATCH ━━━/);
+  assert.match(start.text, /◈ ━━━ KAGECATCH ━━━/);
   assert.match(start.text, /پنل کنترل \/ CONTROL CENTER/);
   const callbacks = start.reply_markup.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
   assert.ok(callbacks.includes("catch:open"));
@@ -1694,7 +1694,7 @@ test("Self-User dashboard matches the Telegram-native chat layout without Web Ap
     SELF_USER_GROUP_URL: "https://t.me/example_group",
   });
   const buttons = keyboard.inline_keyboard.flat();
-  assert.equal(keyboard.inline_keyboard.length, 6);
+  assert.equal(keyboard.inline_keyboard.length, 5);
   assert.ok(buttons.some(button => button.callback_data === "catch:on" && button.style === "success"));
   assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
   assert.ok(buttons.every(button => !button.web_app));
