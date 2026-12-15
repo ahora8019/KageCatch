@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -1721,4 +1721,93 @@ test("KageCatch dashboard hides optional external links until configured", () =>
   assert.ok(buttons.every(button => !button.url));
   assert.ok(buttons.some(button => button.callback_data === "account:open"));
   assert.ok(!buttons.some(button => button.callback_data === "self:restart"));
+});
+
+
+function createFakeSelfUserReviewDb(items) {
+  const rows = new Map(items.map((item) => [item.review_id, { ...item }]));
+  return {
+    rows,
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async run() {
+          if (sql.startsWith("UPDATE manual_review_items SET status = 'expired'")) {
+            return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("UPDATE manual_review_items SET status = ?, selected_character = ?")) {
+            const [status, selected, reviewId, userId, now] = values;
+            const row = rows.get(reviewId);
+            if (!row || row.user_id !== userId || row.status !== "pending" || Date.parse(row.expires_at) <= Date.parse(now)) {
+              return { meta: { changes: 0 } };
+            }
+            row.status = status;
+            row.selected_character = selected;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error("unexpected fake review run: " + sql);
+        },
+        async first() {
+          if (!sql.includes("FROM manual_review_items WHERE review_id = ? AND user_id = ?")) {
+            throw new Error("unexpected fake review first: " + sql);
+          }
+          const row = rows.get(values[0]);
+          return row && row.user_id === values[1] ? { ...row } : null;
+        },
+        async all() {
+          if (!sql.includes("FROM manual_review_items WHERE user_id = ? AND status = 'pending'")) {
+            throw new Error("unexpected fake review all: " + sql);
+          }
+          return { results: [...rows.values()]
+            .filter((row) => row.user_id === values[0] && row.status === "pending")
+            .map((row) => ({ ...row })) };
+        },
+      };
+    },
+  };
+}
+
+test("Self-User review keyboard stays within Telegram callback limits and does not execute Catch", () => {
+  const item = {
+    review_id: "a".repeat(32),
+    spawn_id: 44,
+    anime_name: "Example Anime",
+    candidates: ["Character One", "Character Two", "Character Three"],
+  };
+  const keyboard = buildSelfUserReviewKeyboard(item);
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(buttons.filter((button) => button.callback_data?.startsWith("self:review:approve:")).length, 3);
+  assert.ok(buttons.some((button) => button.callback_data === "self:review:reject:" + item.review_id && button.style === "danger"));
+  assert.ok(buttons.every((button) => new TextEncoder().encode(button.callback_data || "").byteLength <= 64));
+  assert.ok(buttons.every((button) => !/catch:on|catch:execute/.test(button.callback_data || "")));
+  assert.match(formatSelfUserReviewItem(item), /هیچ فرمان Catch ارسال نمی‌شود/);
+});
+
+test("Self-User review listing is scoped to the owner's Telegram identity", async () => {
+  const now = new Date(Date.now() + 60_000).toISOString();
+  const db = createFakeSelfUserReviewDb([
+    { review_id: "a".repeat(32), user_id: "1001", spawn_id: 1, anime_name: "A", candidates_json: '["Alpha"]', created_at: new Date().toISOString(), expires_at: now, status: "pending", selected_character: null },
+    { review_id: "b".repeat(32), user_id: "1002", spawn_id: 2, anime_name: "B", candidates_json: '["Beta"]', created_at: new Date().toISOString(), expires_at: now, status: "pending", selected_character: null },
+  ]);
+  const items = await listSelfUserPendingReviews(db, "1001");
+  assert.deepEqual(items.map((item) => item.review_id), ["a".repeat(32)]);
+});
+
+test("Self-User review resolution is owner-scoped, atomic, and only records a decision", async () => {
+  const reviewId = "c".repeat(32);
+  const db = createFakeSelfUserReviewDb([
+    { review_id: reviewId, user_id: "1001", spawn_id: 3, anime_name: "C", candidates_json: '["Gamma","Delta"]', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60_000).toISOString(), status: "pending", selected_character: null },
+  ]);
+  await assert.rejects(
+    resolveSelfUserReview(db, "1002", reviewId, "approve", 0),
+    /review_item_not_found/,
+  );
+  const result = await resolveSelfUserReview(db, "1001", reviewId, "approve", 1);
+  assert.deepEqual(result, { status: "approved", selected_character: "Delta" });
+  assert.equal(db.rows.get(reviewId).status, "approved");
+  await assert.rejects(
+    resolveSelfUserReview(db, "1001", reviewId, "reject"),
+    /review_item_already_resolved/,
+  );
 });
