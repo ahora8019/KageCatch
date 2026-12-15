@@ -189,22 +189,6 @@ export function buildRoleMenu(role = "MEMBER", selfUserMode = false) {
     [{ text: "⚙️ تنظیمات", callback_data: "settings:open" }, { text: "❓ راهنما", callback_data: "help:open" }],
   ] };
 }
-  if (role === "OWNER" && selfUserMode) return { inline_keyboard: [
-    [{ text: "📊 وضعیت من", callback_data: "owner:stats" }],
-    [{ text: "⚙️ تنظیمات", callback_data: "owner:settings" }, { text: "🛡️ ایمنی بات", callback_data: "owner:safety" }],
-    [{ text: "🛑 توقف اضطراری", callback_data: "owner:emergency" }],
-  ] };
-  if (role === "OWNER") return { inline_keyboard: [
-    [{ text: "📊 نمای کلی", callback_data: "owner:stats" }, { text: "👁️ نظارت", callback_data: "owner:monitor" }],
-    [{ text: "👥 اعضا", callback_data: "owner:members" }, { text: "🎟️ دعوت‌ها", callback_data: "owner:invites" }],
-    [{ text: "⚙️ تنظیمات", callback_data: "owner:settings" }, { text: "🛡️ ایمنی بات", callback_data: "owner:safety" }],
-    [{ text: "📣 پیام همگانی", callback_data: "owner:broadcast" }, { text: "🛑 توقف اضطراری", callback_data: "owner:emergency" }],
-  ] };
-  return { inline_keyboard: [
-    [{ text: "🎯 کنترل Catch", callback_data: "catch:open" }, { text: "👤 حساب من", callback_data: "account:open" }],
-    [{ text: "📊 آمار من", callback_data: "stats:open" }, { text: "⚙️ تنظیمات", callback_data: "settings:open" }],
-  ] };
-}
 
 export function buildMainMenu() { return buildRoleMenu("MEMBER"); }
 
