@@ -464,6 +464,65 @@ export function resolveCallback(data) {
   }
 }
 
+
+function buildCatchEngineStatusPage(snapshot, targetsOnly = false) {
+  const safe = snapshot && typeof snapshot === "object" ? snapshot : {};
+  const targets = Array.isArray(safe.targets) ? safe.targets.slice(0, 10) : [];
+  if (targetsOnly) {
+    const lines = targets.map((target) => {
+      const name = String(target?.username || target?.source || "مقصد").slice(0, 64);
+      const media = target?.media_kind === "video" ? "ویدیو" : target?.media_kind === "image" ? "تصویر" : "رسانه نامشخص";
+      const status = target?.enabled ? "فعال" : "غیرفعال";
+      const listener = target?.listener_configured ? "شنونده متصل" : "شنونده متصل نیست";
+      return "• " + name + " · " + media + " · " + status + " · " + listener;
+    });
+    return {
+      text: [
+        "🤖 وضعیت زنده مقصدها",
+        "━━━━━━━━━━━━━━━━━━",
+        ...(lines.length ? lines : ["فهرست مقصدها از Core دریافت نشد."]),
+        "━━━━━━━━━━━━━━━━━━",
+        "هیچ مقصدی به‌دلیل وجود نام در فهرست، مجاز به دریافت فرمان محسوب نمی‌شود.",
+      ].join("\n"),
+      keyboard: buildSubmenuKeyboard([
+        [{ text: "🧠 وضعیت Catch Engine", callback_data: "catch:engine" }],
+      ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
+    };
+  }
+  const modeLabels = {
+    dispatch: "ارسال زنده (نیازمند بررسی نهایی)",
+    review_only: "بازبینی دستی",
+    detection_only: "تشخیص بدون صف بازبینی",
+    unavailable: "در دسترس نیست",
+  };
+  const checks = [
+    ["Engine", safe.engine_enabled === true ? "فعال" : "خاموش"],
+    ["Pipeline", safe.pipeline_configured === true ? "پیکربندی شده" : "پیکربندی نشده"],
+    ["Detector", safe.detector_configured === true ? "متصل" : "متصل نیست"],
+    ["صف بازبینی", safe.review_ready === true ? "آماده" : "آماده نیست"],
+    ["پذیرش اتمیک", safe.admission_configured === true ? "متصل" : "متصل نیست"],
+    ["Worker تشخیص", safe.recognition_worker_running === true ? "در حال اجرا" : "متوقف/پیکربندی نشده"],
+    ["ارسال زنده", safe.dispatch_ready === true ? "آماده" : "قفل ایمنی فعال"],
+  ];
+  return {
+    text: [
+      "🧠 KAGECATCH | وضعیت Catch Engine",
+      "━━━━━━━━━━━━━━━━━━",
+      "حالت اجرا: " + (modeLabels[safe.mode] || "نامشخص"),
+      ...checks.map(([label, value]) => label + ": " + value),
+      "مقصدهای فعال: " + (Array.isArray(safe.enabled_targets) && safe.enabled_targets.length ? safe.enabled_targets.join(", ") : "هیچ‌کدام"),
+      "━━━━━━━━━━━━━━━━━━",
+      safe.dispatch_ready === true
+        ? "وضعیت اجرای زنده آماده گزارش شده است؛ پیش از استفاده، آزمون کنترل‌شدهٔ مقصد لازم است."
+        : "ارسال واقعی قفل است. هیچ فرمانی ارسال نمی‌شود و رویدادهای قابل تشخیص به بازبینی دستی می‌روند.",
+    ].join("\n"),
+    keyboard: buildSubmenuKeyboard([
+      [{ text: "🔄 بروزرسانی وضعیت موتور", callback_data: "catch:engine" }],
+      [{ text: "🤖 مشاهده مقصدها", callback_data: "catch:targets" }],
+    ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
+  };
+}
+
 export function commandReply(text) {
   const command = (text || "").trim().split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start") {
@@ -1167,10 +1226,11 @@ async function handleCallback(callback, env) {
       return;
     } else if (callback.data === "menu:main") {
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      const dashboard = await buildMainDashboard(env, callback.from, role, true);
       await telegramApi(env, "editMessageText", {
         chat_id: chat.id, message_id: callback.message.message_id,
-        text: "◈ KAGECATCH | مرکز عملیات\n\nحوزهٔ موردنظر را انتخاب کن:",
-        reply_markup: buildSelfUserCategoriesKeyboard(),
+        text: dashboard.text,
+        reply_markup: dashboard.reply_markup,
       });
       return;
     } else if (callback.data.startsWith("self:category:")) {
@@ -1365,7 +1425,49 @@ async function handleCallback(callback, env) {
   }
   if (callback.data === 'account:connect') {
     await authStateRequest(env, callback.from.id, "set", { stage: "phone", expiresAt: Date.now() + 300000 });
-    result = { text: "◈ اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست.\nنمونه: +98912…\n\n⏳ این درخواست ۵ دقیقه اعتبار داره.", keyboard: BACK_MENU };
+    result = {
+      text: "🔗 اتصال حساب تلگرام\n━━━━━━━━━━━━━━━━━━\nشماره تلفن را با پیش‌شماره کشور بفرست. کد ورود از صفحه‌کلید همین بات وارد می‌شود.\n\nاین درخواست پنج دقیقه اعتبار دارد.",
+      keyboard: buildSubmenuKeyboard([], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+    };
+  }
+  if (callback.data === "account:list") {
+    const account = await coreRequest(env, "GET", "/v1/accounts/" + String(callback.from.id));
+    const status = account.status >= 200 && account.status < 300
+      ? account.data?.connected === true ? "🟢 کلاینت فعال است"
+        : account.data?.session_saved === true ? "🟡 نشست ذخیره شده؛ کلاینت متصل نیست"
+        : "🔴 حساب متصل نیست"
+      : account.status === 404 ? "🔴 حسابی ثبت نشده است"
+        : "⚪ وضعیت حساب از Core دریافت نشد";
+    result = {
+      text: "📋 وضعیت حساب و نشست\n━━━━━━━━━━━━━━━━━━\n" + status + "\n\nمحتوای نشست یا اطلاعات ورود در این صفحه نمایش داده نمی‌شود.",
+      keyboard: buildSubmenuKeyboard([
+        [{ text: "🔄 بررسی دوباره", callback_data: "account:list" }],
+        [{ text: "🔗 اتصال حساب", callback_data: "account:connect" }, { text: "🛡️ امنیت", callback_data: "security:open" }],
+      ], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+    };
+  }
+  if (callback.data === "account:disconnect:confirm") {
+    const disconnected = await coreRequest(env, "POST", "/v1/accounts/" + String(callback.from.id) + "/disconnect");
+    const ok = disconnected.status >= 200 && disconnected.status < 300;
+    result = {
+      text: ok
+        ? "⏏️ کلاینت فعال قطع شد. نشست مجاز ذخیره‌شده حذف نشده و ممکن است پس از راه‌اندازی دوباره متصل شود."
+        : "⚠️ قطع اتصال انجام نشد: " + String(disconnected.data?.detail || disconnected.data?.error || "وضعیت Core نامشخص است"),
+      keyboard: buildSubmenuKeyboard([
+        [{ text: "📋 بررسی وضعیت حساب", callback_data: "account:list" }],
+      ], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+    };
+  }
+  if (callback.data === "catch:engine" || callback.data === "catch:targets") {
+    const engine = await coreRequest(env, "GET", "/v1/catch/engine");
+    result = engine.status >= 200 && engine.status < 300
+      ? buildCatchEngineStatusPage(engine.data, callback.data === "catch:targets")
+      : {
+          text: "⚠️ وضعیت زنده Catch Engine از Python Core دریافت نشد. هیچ وضعیت آماده یا اجرای موفقی فرض نشده است.",
+          keyboard: buildSubmenuKeyboard([
+            [{ text: "🔄 تلاش دوباره", callback_data: "catch:engine" }],
+          ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
+        };
   }
   if (result.alert) {
     // The callback was already acknowledged; the message itself carries the validation notice.
