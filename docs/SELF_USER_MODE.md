@@ -118,7 +118,7 @@ The product's terminology, navigation, visual direction, and interaction rules a
 
 ## Recognition catalog and safe engine smoke test
 
-The repository ships a small starter identity catalog in `kagecatch/data/anime_character_map.json`. Core loads it at startup (or uses `KAGECATCH_CHARACTER_CATALOG_PATH` when an explicit file is configured). The Cloudflare Workers AI vision endpoint returns a name suggestion only; the current provider is deliberately marked as requiring human review and its output is not treated as a calibrated confidence score or an execution authorization.
+The repository ships a small starter identity catalog in `kagecatch/data/character_catalog.json`. Core loads it at startup (or uses `KAGECATCH_CHARACTER_CATALOG_PATH` when an explicit file is configured). The Cloudflare Workers AI vision endpoint returns a name suggestion only; the current provider is deliberately marked as requiring human review and its output is not treated as a calibrated confidence score or an execution authorization.
 
 Run the end-to-end smoke test with:
 
