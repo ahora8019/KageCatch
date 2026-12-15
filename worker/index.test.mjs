@@ -34,7 +34,7 @@ test("connect callback starts a Telegram-native phone and keypad login flow", ()
 
 test("account and security callbacks disclose only current unavailable state", () => {
   assert.match(resolveCallback("account:list").text, /وضعیت حساب از Python Core/);
-  assert.match(resolveCallback("security:open").text, /از سرور KageCatch عبور می‌کنند/);
+  assert.match(resolveCallback("security:open").text, /از Core عبور می‌کنند/);
   assert.match(resolveCallback("account:disconnect").text, /قطع می‌شود/);
   assert.ok(resolveCallback("account:disconnect").keyboard.inline_keyboard.flat().some((button) => button.callback_data === "account:disconnect:confirm"));
 });
@@ -45,7 +45,7 @@ test("Catch status and target panels remain available and describe disabled exec
   assert.match(status.text, /بازبینی‌محور/);
   assert.match(status.text, /هیچ فرمانی ارسال نمی‌کند/);
   assert.match(targets.text, /SenpaiCatcherBot/);
-  assert.match(targets.text, /وجود نام در فهرست/);
+  assert.match(targets.text, /هیچ مقصدی در حال حاضر فرمان Catch دریافت نمی‌کند/);
 });
 
 test("unknown callback is rejected safely", () => {
