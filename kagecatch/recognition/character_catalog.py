@@ -207,7 +207,7 @@ def load_character_catalog(path: str | Path | None = None) -> CharacterCatalog:
     catalog_path = (
         Path(path).expanduser()
         if path is not None
-        else Path(__file__).resolve().parents[1] / "data" / "anime_character_map.json"
+        else Path(__file__).resolve().parents[1] / "data" / "character_catalog.json"
     )
     try:
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
