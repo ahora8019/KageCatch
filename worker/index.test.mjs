@@ -6,11 +6,11 @@ import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDash
 
 
 
-test("main menu restores the compact two-row control-center layout", () => {
+test("main menu groups the member controls into three logical rows", () => {
   const menu = buildMainMenu();
   const callbacks = menu.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
-  assert.equal(menu.inline_keyboard.length, 2);
-  assert.deepEqual(callbacks, ["catch:open", "account:open", "stats:open", "settings:open"]);
+  assert.equal(menu.inline_keyboard.length, 3);
+  assert.deepEqual(callbacks, ["catch:open", "account:open", "bots:open", "stats:open", "settings:open", "help:open"]);
   assert.equal(menu.inline_keyboard.flat().some((button) => button.url), false);
 });
 
@@ -55,7 +55,7 @@ test("/start uses the minimal KageCatch control-center heading", () => {
   const callbacks = start.reply_markup.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
   assert.ok(callbacks.includes("catch:open"));
   assert.ok(callbacks.includes("account:open"));
-  assert.equal(start.reply_markup.inline_keyboard.length, 2);
+  assert.equal(start.reply_markup.inline_keyboard.length, 3);
 });
 
 test("/panel opens the compact member menu directly", () => {
@@ -63,7 +63,7 @@ test("/panel opens the compact member menu directly", () => {
   const callbacks = panel.reply_markup.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
   assert.ok(callbacks.includes("account:open"));
   assert.ok(callbacks.includes("catch:open"));
-  assert.equal(panel.reply_markup.inline_keyboard.length, 2);
+  assert.equal(panel.reply_markup.inline_keyboard.length, 3);
 });
 
 test("owner menu is compact and does not duplicate member controls", () => {
