@@ -84,13 +84,19 @@ class D1JobQueue:
         return result["status"]
 
     async def recover_expired(self) -> int:
-        return int((await self._request({"action":"recover_expired"}))["recovered"])
+        return self._response_count((await self._request({"action":"recover_expired"}))["recovered"], "recovered")
 
     async def pending_count(self) -> int:
-        return int((await self._request({"action":"count", "kind":"pending"}))["count"])
+        return self._response_count((await self._request({"action":"count", "kind":"pending"}))["count"], "count")
 
     async def dead_letter_count(self) -> int:
-        return int((await self._request({"action":"count", "kind":"dead"}))["count"])
+        return self._response_count((await self._request({"action":"count", "kind":"dead"}))["count"], "count")
+
+    @staticmethod
+    def _response_count(value, field: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise RuntimeError(f"D1 job queue returned an invalid {field} count")
+        return value
 
     async def close(self) -> None:
         if self._owns_client: await self._client.aclose()
