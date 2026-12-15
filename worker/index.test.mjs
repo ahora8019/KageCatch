@@ -30,7 +30,7 @@ test("Owner submenus use one dashboard title and replace legacy home navigation"
   assert.equal(buttons.filter((button) => button.callback_data === "home:admin").length, 1);
   assert.equal(buttons.some((button) => button.callback_data === "menu:main"), false);
   assert.equal(buttons.at(-1).text, "⬅️ داشبورد مدیریت");
-  assert.match(formatOwnerSubmenuText("وضعیت اعضا"), /^🌸 KAGECATCH \| مدیریت\\n━━━━━━━━━━━━━━━━━━━━\\nوضعیت اعضا$/);
+  assert.equal(formatOwnerSubmenuText("وضعیت اعضا"), "🌸 KAGECATCH | مدیریت\\n━━━━━━━━━━━━━━━━━━━━\\nوضعیت اعضا");
 });
 
 test("account submenu keeps connection, account list, security and disconnect accessible", () => {
