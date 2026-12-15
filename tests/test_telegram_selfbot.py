@@ -34,6 +34,7 @@ class FakeMessageEvent:
     chat_id = 12345
     sender_id = 12345
     out = True
+    id = 987
 
     def __init__(self, text):
         self.raw_text = text
