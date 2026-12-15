@@ -241,6 +241,8 @@ function engineText(state) {
     "",
     "نظارت: " + (state.enabled ? "🟢 روشن" : "⚪ خاموش"),
     "حالت موتور: " + (state.mode || "unavailable"),
+    "مدل بینایی: " + (state.character_model_configured ? "متصل" : "متصل نیست"),
+    "کاتالوگ هویت: " + (Number(state.character_catalog_size) || 0),
     "خط تشخیص: " + (state.detector_configured ? "متصل" : "متصل نیست"),
     "صف بازبینی: " + (state.review_ready ? "آماده" : "آماده نیست"),
     "پذیرش اتمیک: " + (state.admission_configured ? "آماده" : "آماده نیست"),
