@@ -24,7 +24,11 @@ class WorkerCharacterRecognitionConfigurationTests(unittest.TestCase):
         self.assertEqual(len(detector.adapters), 1)
         self.assertIs(detector.adapters[0].character_recognizer, recognizer)
         self.assertTrue(recognizer.model.requires_human_review)
-        self.assertEqual(len(recognizer.engine.catalog), 0)
+        self.assertGreaterEqual(len(recognizer.engine.catalog), 10)
+        self.assertEqual(
+            recognizer.engine.catalog.resolve("Sakura Haruno").canonical_name,
+            "Sakura Haruno",
+        )
         asyncio.run(recognizer.model.close())
 
     def test_character_provider_is_not_created_without_worker_url_or_core_secret(self):
