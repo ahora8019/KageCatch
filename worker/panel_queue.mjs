@@ -319,12 +319,16 @@ export async function handlePanelCallback(callback, env, telegramApi) {
   let replyMarkup;
   if (["engine", "engine_on", "engine_off", "recognition", "refresh", "settings"].includes(parsed.action)) {
     try {
-      const path = "/v1/accounts/" + row.owner_id + "/catch";
+      const accountPath = "/v1/accounts/" + row.owner_id + "/catch";
       let state;
       if (parsed.action === "engine_on" || parsed.action === "engine_off") {
-        state = await requestCore(env, "PUT", path, { enabled: parsed.action === "engine_on" });
+        state = await requestCore(env, "PUT", accountPath, { enabled: parsed.action === "engine_on" });
       } else {
-        state = await requestCore(env, "GET", path);
+        const [accountState, engineState] = await Promise.all([
+          requestCore(env, "GET", accountPath),
+          requestCore(env, "GET", "/v1/catch/engine"),
+        ]);
+        state = { ...engineState, ...accountState };
       }
       if (parsed.action === "settings") {
         text = [
