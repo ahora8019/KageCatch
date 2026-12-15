@@ -18,7 +18,7 @@ crons = ["*/10 * * * *"]
 
 [observability]
 enabled = true
-head_sampling_rate = 1.0
+head_sampling_rate = 0.1
 
 [observability.logs]
 enabled = true
