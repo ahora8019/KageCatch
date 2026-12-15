@@ -1754,8 +1754,9 @@ test("Self-User dashboard matches the Telegram-native chat layout without Web Ap
   });
   const buttons = keyboard.inline_keyboard.flat();
   assert.equal(keyboard.inline_keyboard.length, 5);
-  assert.ok(buttons.some(button => button.callback_data === "catch:on" && button.style === "success"));
+  assert.ok(buttons.some(button => button.callback_data === "catch:open" && button.style === "primary"));
   assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
+  assert.ok(!buttons.some(button => button.callback_data === "catch:on"));
   assert.ok(buttons.every(button => !button.web_app));
   assert.ok(buttons.some(button => button.callback_data === "self:recover"));
   assert.ok(!buttons.some(button => /members|invites|broadcast|monitor/.test(button.callback_data || "")));
@@ -1841,6 +1842,17 @@ test("Self-User review keyboard stays within Telegram callback limits and does n
   assert.ok(buttons.every((button) => new TextEncoder().encode(button.callback_data || "").byteLength <= 64));
   assert.ok(buttons.every((button) => !/catch:on|catch:execute/.test(button.callback_data || "")));
   assert.match(formatSelfUserReviewItem(item), /هیچ فرمان Catch ارسال نمی‌شود/);
+  assert.match(formatSelfUserReviewItem(item, 2, 4), /مورد 2 از 4/);
+  const firstPage = buildSelfUserReviewKeyboard(item, 1, 4).inline_keyboard.flat();
+  const middlePage = buildSelfUserReviewKeyboard(item, 2, 4).inline_keyboard.flat();
+  const lastPage = buildSelfUserReviewKeyboard(item, 4, 4).inline_keyboard.flat();
+  assert.ok(!firstPage.some(button => button.callback_data === "self:review:page:0"));
+  assert.ok(firstPage.some(button => button.callback_data === "self:review:page:2"));
+  assert.ok(middlePage.some(button => button.callback_data === "self:review:page:1"));
+  assert.ok(middlePage.some(button => button.callback_data === "self:review:page:3"));
+  assert.ok(lastPage.some(button => button.callback_data === "self:review:page:3"));
+  assert.ok(!lastPage.some(button => button.callback_data === "self:review:page:5"));
+  assert.ok(lastPage.every(button => new TextEncoder().encode(button.callback_data || "").byteLength <= 64));
 });
 
 test("Self-User review listing is scoped to the owner's Telegram identity", async () => {
