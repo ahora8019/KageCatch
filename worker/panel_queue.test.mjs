@@ -296,7 +296,7 @@ test("engine panel reads real Core state and renders explicit enable/disable con
   assert.match(edit.payload.text, /نظارت: ⚪ خاموش/);
   assert.match(edit.payload.text, /ارسال زنده: قفل ایمنی فعال/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_on");
-  assert.equal(edit.payload.reply_markup.inline_keyboard[0][1].callback_data, "kp:" + requestId + ":engine");
+  assert.equal(edit.payload.reply_markup.inline_keyboard[1][1].callback_data, "kp:" + requestId + ":engine");
 });
 
 test("engine callback refuses to claim a mode change when Core is unavailable", async () => {
