@@ -37,8 +37,11 @@ class PanelQueueClient:
             raise ValueError("valid numeric owner_id is required")
         if int(owner_id) > 2**52 - 1:
             raise ValueError("owner_id is out of range")
-        if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id >= 0:
-            raise ValueError("a Telegram group chat_id is required")
+        if (
+            isinstance(chat_id, bool) or not isinstance(chat_id, int)
+            or (chat_id >= 0 and chat_id != int(owner_id))
+        ):
+            raise ValueError("chat_id must be a group or the owner's private Saved Messages chat")
         if isinstance(source_message_id, bool) or not isinstance(source_message_id, int) or source_message_id <= 0:
             raise ValueError("valid source_message_id is required")
 
