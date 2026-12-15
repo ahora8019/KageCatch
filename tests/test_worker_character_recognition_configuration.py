@@ -15,10 +15,12 @@ class WorkerCharacterRecognitionConfigurationTests(unittest.TestCase):
             "KAGECATCH_PANEL_QUEUE_URL": "https://kagecatch-control.ahora-project.workers.dev",
             "KAGECATCH_CORE_SECRET": SECRET,
         }):
-            detector, resolver, recognizer = _configured_spawn_recognition(
+            detector, resolver = _configured_spawn_recognition(
                 core_secret=SECRET,
             )
 
+        recognizer = detector.adapters[0].character_recognizer
+        self.assertIsNotNone(recognizer)
         self.assertEqual(len(detector.adapters), 1)
         self.assertIs(detector.adapters[0].character_recognizer, recognizer)
         self.assertTrue(recognizer.model.requires_human_review)
@@ -32,10 +34,11 @@ class WorkerCharacterRecognitionConfigurationTests(unittest.TestCase):
             "KAGECATCH_SESSION_STORE_URL": "",
             "KAGECATCH_CORE_SECRET": "",
         }):
-            detector, resolver, recognizer = _configured_spawn_recognition(
+            detector, resolver = _configured_spawn_recognition(
                 core_secret="",
             )
 
+        recognizer = detector.adapters[0].character_recognizer
         self.assertIsNone(recognizer)
         self.assertIsNone(detector.adapters[0].character_recognizer)
 
