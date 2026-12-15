@@ -486,7 +486,7 @@ export function resolveCallback(data) {
 }
 
 
-function buildCatchEngineStatusPage(snapshot, targetsOnly = false) {
+export function buildCatchEngineStatusPage(snapshot, targetsOnly = false) {
   const safe = snapshot && typeof snapshot === "object" ? snapshot : {};
   const targets = Array.isArray(safe.targets) ? safe.targets.slice(0, 10) : [];
   if (targetsOnly) {
@@ -521,7 +521,9 @@ function buildCatchEngineStatusPage(snapshot, targetsOnly = false) {
     ["Pipeline", safe.pipeline_configured === true ? "پیکربندی شده" : "پیکربندی نشده"],
     ["Detector", safe.detector_configured === true ? "متصل" : "متصل نیست"],
     ["صف بازبینی", safe.review_ready === true ? "آماده" : "آماده نیست"],
+    ["کاتالوگ هویت", Number.isSafeInteger(safe.character_catalog_size) && safe.character_catalog_size > 0 ? safe.character_catalog_size + " رکورد معتبر" : "خالی"],
     ["پذیرش اتمیک", safe.admission_configured === true ? "متصل" : "متصل نیست"],
+    ["تأیید پاسخ مقصد", safe.response_verifier_configured === true ? "پیکربندی شده" : "پیکربندی نشده"],
     ["Worker تشخیص", safe.recognition_worker_running === true ? "در حال اجرا" : "متوقف/پیکربندی نشده"],
     ["ارسال زنده", safe.dispatch_ready === true ? "آماده" : "قفل ایمنی فعال"],
   ];
