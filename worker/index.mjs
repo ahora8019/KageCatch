@@ -254,6 +254,27 @@ function buildSubmenuKeyboard(rows = [], parent = null) {
 
 const BACK_MENU = buildSubmenuKeyboard();
 
+export function buildOwnerSubmenuKeyboard(keyboard = {}) {
+  const rows = Array.isArray(keyboard?.inline_keyboard)
+    ? keyboard.inline_keyboard
+        .map((row) => Array.isArray(row)
+          ? row.filter((button) => button?.callback_data !== "menu:main" && button?.callback_data !== "home:admin")
+          : [])
+        .filter((row) => row.length > 0)
+    : [];
+  rows.push([{ text: "⬅️ داشبورد مدیریت", callback_data: "home:admin" }]);
+  return { inline_keyboard: rows };
+}
+
+export function formatOwnerSubmenuText(value) {
+  const body = typeof value === "string" ? value.trim() : "";
+  return [
+    "🌸 KAGECATCH | مدیریت",
+    "━━━━━━━━━━━━━━━━━━━━",
+    body || "اطلاعاتی برای نمایش وجود ندارد.",
+  ].join("\n");
+}
+
 export function formatSelfUserReviewItem(item, position = 1, total = 1) {
   const candidates = Array.isArray(item?.candidates) ? item.candidates : [];
   const anime = typeof item?.anime_name === "string" ? item.anime_name.slice(0, 300) : "نامشخص";
@@ -1416,6 +1437,8 @@ async function handleCallback(callback, env) {
     result = { text: "❓ راهنمای KageCatch\n\nاز منوی همین گفت‌وگو برای کنترل بات استفاده کن. دستورهای /start، /panel و /status هم میانبر هستند.", keyboard: { inline_keyboard: [[{ text: "⬅️ منوی شروع", callback_data: "menu:main" }]] } };
   } else if (callback.data?.startsWith("owner:")) {
     result = await handleOwnerCallback(callback, env);
+    result.text = formatOwnerSubmenuText(result.text);
+    result.keyboard = buildOwnerSubmenuKeyboard(result.keyboard);
   } else {
     result = resolveCallback(callback.data);
     if (callback.data === "menu:main") {
