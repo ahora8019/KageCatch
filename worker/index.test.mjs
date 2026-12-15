@@ -461,7 +461,7 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
       if (url.endsWith("/getMe")) {
         return new Response(JSON.stringify({ ok: true, result: { id: 1, username: "KageCatchBot", first_name: "KageCatch" } }), { status: 200 });
       }
-      assert.equal(url, "https://core.example.test/v1/health");
+      assert.equal(url, "https://core.example.test/readyz");
       return new Response(JSON.stringify({ service: "KageCatch Core", status: "degraded", execution_configured: false }), { status: 503 });
     },
   };
@@ -506,7 +506,8 @@ test("Telegram member menu exposes compact Catch and settings controls with no M
 });
 
 test("Telegram bot menus explain Catch and target bot readiness without claiming live execution", () => {
-  assert.match(resolveCallback("catch:open").text, /هنوز آمادهٔ شکار واقعی نیستیم/);
+  assert.match(resolveCallback("catch:open").text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
+  assert.match(resolveCallback("catch:open").text, /پیشنهاد مدل به معنی تشخیص قطعی نیست/);
   const bots = resolveCallback("bots:open");
   assert.match(bots.text, /HentaCatcherBot/);
   assert.match(bots.text, /Character_Catcher_Bot/);
@@ -1713,15 +1714,17 @@ test("Catch control center explains the real disabled engine state and exposes r
   const callbacks = panel.keyboard.inline_keyboard.flat().map((button) => button.callback_data);
   assert.ok(callbacks.includes("catch:engine"));
   assert.ok(callbacks.includes("catch:targets"));
-  assert.match(panel.text, /اجرای خودکار: خاموش/);
-  assert.match(panel.text, /تشخیص هویت کاراکتر: تکمیل نشده/);
+  assert.match(panel.text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
+  assert.match(panel.text, /تشخیص کاراکتر: فقط پیشنهاد نام با کمک AI/);
+  assert.match(panel.text, /کاتالوگ هویت‌های معتبر: هنوز خالی/);
 });
 
 test("Catch engine status is transparent about recognition and dispatch gates", () => {
   const status = resolveCallback("catch:engine");
-  assert.match(status.text, /سهمیه و ضدتکرار اتمیک: پیاده‌سازی شده/);
-  assert.match(status.text, /ارسال فرمان: قفل و غیرفعال/);
-  assert.match(status.text, /رسید و پاسخ مقصد: نیازمند تأیید/);
+  assert.match(status.text, /تشخیص AI: پیشنهاد نام، نیازمند بازبینی/);
+  assert.match(status.text, /کاتالوگ هویت معتبر: خالی/);
+  assert.match(status.text, /آداپتورهای مقصد: آماده\/پیکربندی نشده‌اند/);
+  assert.match(status.text, /Catch و ارسال فرمان: غیرفعال/);
   assert.equal(status.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "catch:enable"), false);
 });
 
