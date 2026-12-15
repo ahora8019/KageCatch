@@ -429,7 +429,13 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
             { name: "0002_telegram_auth_challenges.sql" },
             { name: "0003_manual_review_items.sql" },
             { name: "0004_panel_requests.sql" },
+            { name: "0005_telegram_bot_safety.sql" },
             { name: "0006_manual_review_spawn_context.sql" },
+            { name: "0007_telegram_bot_chat_pacing.sql" },
+            { name: "0008_telegram_bot_chat_circuit_breaker.sql" },
+            { name: "0009_durable_job_queue.sql" },
+            { name: "0010_d1_catch_admission.sql" },
+            { name: "0011_worker_replay_nonces.sql" },
           ] }) };
         }
         throw new Error("unexpected health query");
@@ -459,14 +465,20 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
   assert.equal(health.d1_storage, "ready");
   assert.equal(health.d1_required_tables, 4);
   assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests"]);
-  assert.equal(health.d1_migration_count, 5);
-  assert.equal(health.d1_latest_migration, "0006_manual_review_spawn_context.sql");
+  assert.equal(health.d1_migration_count, 11);
+  assert.equal(health.d1_latest_migration, "0011_worker_replay_nonces.sql");
   assert.deepEqual(health.d1_migration_names, [
     "0001_telegram_sessions.sql",
     "0002_telegram_auth_challenges.sql",
     "0003_manual_review_items.sql",
     "0004_panel_requests.sql",
+    "0005_telegram_bot_safety.sql",
     "0006_manual_review_spawn_context.sql",
+    "0007_telegram_bot_chat_pacing.sql",
+    "0008_telegram_bot_chat_circuit_breaker.sql",
+    "0009_durable_job_queue.sql",
+    "0010_d1_catch_admission.sql",
+    "0011_worker_replay_nonces.sql",
   ]);
   assert.equal(calls.length, 3);
 });
@@ -607,9 +619,10 @@ test("signed internal session store persists, retrieves, and deletes encrypted c
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const put = await worker.fetch(await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext: "ZW5jcnlwdGVkLWJsb2I=" }, secret), env);
   assert.equal(put.status, 200);
+  assert.equal(DB.nonceRows.size, 1);
   assert.equal(DB.rows.get("7135051954"), "ZW5jcnlwdGVkLWJsb2I=");
   const get = await worker.fetch(await makeSignedSessionStoreRequest("GET", "7135051954", undefined, secret), env);
   assert.equal(get.status, 200);
@@ -625,7 +638,7 @@ test("signed auth challenge store persists, retrieves, and deletes encrypted pay
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const ciphertext = "ZW5jcnlwdGVkLWF1dGgtY2hhbGxlbmdl";
   const put = await worker.fetch(await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret, undefined, "auth-challenge"), env);
   assert.equal(put.status, 200);
@@ -647,7 +660,7 @@ test("signed internal session index lists only user IDs and never session cipher
   const DB = createFakeD1SessionDatabase();
   DB.rows.set("2002", "ciphertext-two");
   DB.rows.set("1001", "ciphertext-one");
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const response = await worker.fetch(
     await makeSignedSessionStoreRequest("GET", "users", undefined, secret),
     env,
@@ -661,7 +674,7 @@ test("internal session store rejects unsigned requests and replays", async () =>
   const nonceStore = new ConnectionLinkStore(createDurableObjectState());
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: createFakeD1SessionDatabase() };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: createFakeD1SessionDatabase() };
   const unsigned = await worker.fetch(new Request("https://kagecatch-control.ahora-project.workers.dev/internal/session-store/7135051954", { method: "GET" }), env);
   assert.equal(unsigned.status, 401);
   const request = await makeSignedSessionStoreRequest("GET", "7135051954", undefined, secret, "b".repeat(32));
@@ -677,7 +690,7 @@ test("internal session store retains a hard 16 KiB request body ceiling", async 
   const nonceStore = new ConnectionLinkStore(createDurableObjectState());
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: createFakeD1SessionDatabase() };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: createFakeD1SessionDatabase() };
   const ciphertext = "A".repeat(17000);
   const request = await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret);
   const requestBody = await request.clone().arrayBuffer();
@@ -692,7 +705,7 @@ test("internal session store accepts Fernet-sized encrypted session payloads", a
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   // Fernet + Base64 for the Core's bounded StringSession can exceed 8 KiB.
   const ciphertext = "A".repeat(12000);
   const request = await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret);
@@ -709,7 +722,7 @@ test("internal auth challenge store accepts Fernet-sized encrypted checkpoint pa
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const ciphertext = "A".repeat(12000);
   const request = await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret, undefined, "auth-challenge");
   const requestBody = await request.clone().arrayBuffer();
