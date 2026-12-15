@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildOwnerSubmenuKeyboard, formatOwnerSubmenuText, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -15,6 +15,22 @@ test("main menu groups the member controls into three logical rows", () => {
   assert.equal(menu.inline_keyboard[1][0].text, "🤖 بات‌های مقصد");
   assert.equal(menu.inline_keyboard[2][1].callback_data, "help:open");
   assert.equal(menu.inline_keyboard.flat().some((button) => button.url), false);
+});
+
+test("Owner submenus use one dashboard title and replace legacy home navigation", () => {
+  const keyboard = buildOwnerSubmenuKeyboard({
+    inline_keyboard: [
+      [{ text: "جزئیات", callback_data: "owner:monitor" }],
+      [{ text: "بازگشت قدیمی", callback_data: "menu:main" }],
+      [{ text: "صفحه Owner", callback_data: "home:admin" }],
+    ],
+  });
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.ok(buttons.some((button) => button.callback_data === "owner:monitor"));
+  assert.equal(buttons.filter((button) => button.callback_data === "home:admin").length, 1);
+  assert.equal(buttons.some((button) => button.callback_data === "menu:main"), false);
+  assert.equal(buttons.at(-1).text, "⬅️ داشبورد مدیریت");
+  assert.match(formatOwnerSubmenuText("وضعیت اعضا"), /^🌸 KAGECATCH \| مدیریت\\n━━━━━━━━━━━━━━━━━━━━\\nوضعیت اعضا$/);
 });
 
 test("account submenu keeps connection, account list, security and disconnect accessible", () => {
