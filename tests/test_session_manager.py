@@ -116,6 +116,7 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
             "expires_at": 1_800_000_000,
             "attempts": 0,
             "session_authorized": True,
+            "password_required": False,
         }
         await self.manager.save_pending_authorization("user-1", valid)
         self.assertEqual(await self.manager.load_pending_authorization("user-1"), valid)
@@ -128,6 +129,7 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
             {**valid, "expires_at": float("inf")},
             {**valid, "attempts": True},
             {**valid, "session_authorized": "yes"},
+            {**valid, "password_required": "yes"},
             {**valid, "unexpected": "field"},
         ]
         for payload in invalid_payloads:

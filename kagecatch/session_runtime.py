@@ -6,6 +6,7 @@ were previously authorized and stored through SessionManager.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Callable, Protocol
 
 from .session_manager import SessionManager
@@ -27,10 +28,24 @@ class SessionRuntime:
         session_manager: SessionManager,
         client_factory: ClientFactory,
         handler_registrar=None,
+        allowed_user_ids: set[str] | frozenset[str] | None = None,
     ) -> None:
         self._session_manager = session_manager
         self._client_factory = client_factory
         self._handler_registrar = handler_registrar
+        self._allowed_user_ids = (
+            None if allowed_user_ids is None else frozenset(allowed_user_ids)
+        )
+        if self._allowed_user_ids is not None:
+            for allowed_user_id in self._allowed_user_ids:
+                SessionManager._validate_user(allowed_user_id)
+                if (
+                    not re.fullmatch(r"[1-9][0-9]{0,15}", allowed_user_id)
+                    or int(allowed_user_id) > (2**52 - 1)
+                ):
+                    raise ValueError(
+                        "Self-User allowlist entries must be canonical Telegram user IDs"
+                    )
         self._clients: dict[str, RuntimeClient] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._locks_guard = asyncio.Lock()
@@ -41,6 +56,8 @@ class SessionRuntime:
 
     async def _user_lock(self, user_id: str) -> asyncio.Lock:
         SessionManager._validate_user(user_id)
+        if self._allowed_user_ids is not None and user_id not in self._allowed_user_ids:
+            raise PermissionError("account is outside the configured Self-User identity")
         async with self._locks_guard:
             return self._locks.setdefault(user_id, asyncio.Lock())
 
@@ -60,6 +77,18 @@ class SessionRuntime:
                 await client.connect()
                 if not await client.is_user_authorized():
                     raise PermissionError("stored Telegram session is no longer authorized")
+                if self._allowed_user_ids is not None:
+                    get_me = getattr(client, "get_me", None)
+                    if not callable(get_me):
+                        raise PermissionError(
+                            "stored Telegram session identity cannot be verified"
+                        )
+                    account = await get_me()
+                    account_id = getattr(account, "id", None)
+                    if type(account_id) is not int or account_id != int(user_id):
+                        raise PermissionError(
+                            "stored Telegram account does not match the Self-User identity"
+                        )
                 if self._handler_registrar is not None:
                     await self._handler_registrar(client, user_id)
             except Exception:
@@ -82,6 +111,11 @@ class SessionRuntime:
         if list_user_ids is None:
             raise RuntimeError("session manager does not support session restoration")
         user_ids = await list_user_ids()
+        if self._allowed_user_ids is not None:
+            user_ids = [
+                user_id for user_id in user_ids
+                if user_id in self._allowed_user_ids
+            ]
         connected = 0
         failed = 0
         for user_id in user_ids:

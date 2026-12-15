@@ -4,8 +4,9 @@ from kagecatch.session_runtime import SessionRuntime
 
 
 class FakeClient:
-    def __init__(self, authorized=True):
+    def __init__(self, authorized=True, telegram_user_id=12345):
         self.authorized = authorized
+        self.telegram_user_id = telegram_user_id
         self.connected = False
         self.disconnected = False
 
@@ -14,6 +15,9 @@ class FakeClient:
 
     async def is_user_authorized(self):
         return self.authorized
+
+    async def get_me(self):
+        return type("TelegramUser", (), {"id": self.telegram_user_id})()
 
     async def disconnect(self):
         self.disconnected = True
@@ -201,6 +205,84 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.disconnect_user("user-a")
 
         self.assertIsNone(await runtime.get_client("user-a"))
+        self.assertEqual(runtime.active_user_count, 0)
+
+    async def test_self_user_runtime_rejects_other_accounts_before_loading_sessions(self):
+        class CountingManager(FakeSessionManager):
+            def __init__(self):
+                super().__init__({"12345": "owner-session", "67890": "other-session"})
+                self.loaded = []
+
+            async def load_session(self, user_id):
+                self.loaded.append(user_id)
+                return await super().load_session(user_id)
+
+        manager = CountingManager()
+        runtime = SessionRuntime(
+            session_manager=manager,
+            client_factory=lambda session: FakeClient(),
+            allowed_user_ids={"12345"},
+        )
+
+        with self.assertRaises(PermissionError):
+            await runtime.connect_user("67890")
+
+        self.assertEqual(manager.loaded, [])
+        self.assertEqual(runtime.active_user_count, 0)
+        self.assertEqual(await runtime.connect_user("12345") is not None, True)
+
+    async def test_self_user_startup_restoration_ignores_unowned_saved_sessions(self):
+        manager = FakeSessionManager({
+            "12345": "owner-session",
+            "67890": "other-session",
+        })
+
+        async def list_user_ids():
+            return list(manager.sessions)
+
+        manager.list_user_ids = list_user_ids
+        connected_sessions = []
+        runtime = SessionRuntime(
+            session_manager=manager,
+            client_factory=lambda session: connected_sessions.append(session) or FakeClient(),
+            allowed_user_ids={"12345"},
+        )
+
+        result = await runtime.restore_saved_sessions()
+
+        self.assertEqual(result, {"connected": 1, "failed": 0})
+        self.assertEqual(connected_sessions, ["owner-session"])
+        self.assertEqual(runtime.active_user_count, 1)
+        with self.assertRaises(PermissionError):
+            await runtime.get_client("67890")
+
+    async def test_self_user_runtime_rejects_a_legacy_session_for_the_wrong_telegram_account(self):
+        client = FakeClient(telegram_user_id=67890)
+        runtime = SessionRuntime(
+            session_manager=FakeSessionManager({"12345": "legacy-misbound-session"}),
+            client_factory=lambda session: client,
+            allowed_user_ids={"12345"},
+        )
+
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            await runtime.connect_user("12345")
+
+        self.assertTrue(client.disconnected)
+        self.assertEqual(runtime.active_user_count, 0)
+
+    async def test_self_user_runtime_fails_closed_when_saved_identity_cannot_be_checked(self):
+        client = FakeClient()
+        client.get_me = None
+        runtime = SessionRuntime(
+            session_manager=FakeSessionManager({"12345": "session-without-identity-check"}),
+            client_factory=lambda session: client,
+            allowed_user_ids={"12345"},
+        )
+
+        with self.assertRaisesRegex(PermissionError, "cannot be verified"):
+            await runtime.connect_user("12345")
+
+        self.assertTrue(client.disconnected)
         self.assertEqual(runtime.active_user_count, 0)
 
     async def test_revoke_does_not_delete_session_when_disconnect_fails(self):

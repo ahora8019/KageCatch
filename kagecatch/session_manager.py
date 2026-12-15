@@ -16,7 +16,7 @@ from cryptography.fernet import Fernet, InvalidToken
 _USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
 _PENDING_REQUIRED_FIELDS = {"version", "phone", "phone_code_hash", "session_string", "expires_at"}
-_PENDING_ALLOWED_FIELDS = _PENDING_REQUIRED_FIELDS | {"attempts", "session_authorized"}
+_PENDING_ALLOWED_FIELDS = _PENDING_REQUIRED_FIELDS | {"attempts", "session_authorized", "password_required"}
 _MAX_SESSION_STRING_LENGTH = 8192
 
 
@@ -162,3 +162,6 @@ class SessionManager:
         session_authorized = payload.get("session_authorized", False)
         if not isinstance(session_authorized, bool):
             raise ValueError("pending authorization confirmation flag is invalid")
+        password_required = payload.get("password_required", False)
+        if not isinstance(password_required, bool):
+            raise ValueError("pending authorization password-stage flag is invalid")

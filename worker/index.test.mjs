@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -41,7 +41,7 @@ test("unknown callback is rejected safely", () => {
 
 test("/start uses the minimal KageCatch control-center heading", () => {
   const start = commandReply("/start");
-  assert.match(start.text, /🌸 ━━━ KAGECATCH ━━━/);
+  assert.match(start.text, /◈ ━━━ KAGECATCH ━━━/);
   assert.match(start.text, /پنل کنترل \/ CONTROL CENTER/);
   const callbacks = start.reply_markup.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
   assert.ok(callbacks.includes("catch:open"));
@@ -1662,4 +1662,229 @@ test("Catch target list never presents frozen or unimplemented targets as ready"
   assert.match(targets.text, /SenpaiCatcherBot.*غیرفعال/);
   assert.match(targets.text, /HentaCatcherBot.*آماده نیست/);
   assert.match(targets.text, /Character_Catcher_Bot.*آماده نیست/);
+});
+
+
+test("Self-User mode grants only the configured owner and denies invite-based members", () => {
+  assert.equal(resolveRole(1001, "1001", "MEMBER", "active", true), "OWNER");
+  assert.equal(resolveRole(1002, "1001", "MEMBER", "active", true), "DENIED");
+  assert.equal(resolveRole(1002, "1001", "MEMBER", "blocked", true), "BLOCKED");
+  assert.equal(resolveRole(1002, "1001", "DENIED", "active", true), "DENIED");
+});
+
+test("Self-User owner menu omits member, invitation, monitoring and broadcast controls", () => {
+  const callbacks = buildRoleMenu("OWNER", true).inline_keyboard
+    .flat()
+    .map((button) => button.callback_data)
+    .filter(Boolean);
+
+  assert.ok(callbacks.includes("owner:stats"));
+  assert.ok(callbacks.includes("owner:settings"));
+  assert.ok(callbacks.includes("owner:safety"));
+  assert.ok(callbacks.includes("owner:emergency"));
+  assert.ok(!callbacks.includes("owner:members"));
+  assert.ok(!callbacks.includes("owner:invites"));
+  assert.ok(!callbacks.includes("owner:monitor"));
+  assert.ok(!callbacks.includes("owner:broadcast"));
+});
+
+test("Self-User dashboard matches the Telegram-native chat layout without Web Apps", () => {
+  const keyboard = buildSelfUserDashboardKeyboard({
+    SELF_USER_CHANNEL_URL: "https://t.me/example_channel",
+    SELF_USER_GROUP_URL: "https://t.me/example_group",
+  });
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(keyboard.inline_keyboard.length, 5);
+  assert.ok(buttons.some(button => button.callback_data === "catch:on" && button.style === "success"));
+  assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
+  assert.ok(buttons.every(button => !button.web_app));
+  assert.ok(buttons.some(button => button.callback_data === "self:recover"));
+  assert.ok(!buttons.some(button => /members|invites|broadcast|monitor/.test(button.callback_data || "")));
+});
+
+test("KageCatch category menu exposes its own eight operational domains", () => {
+  const keyboard = buildSelfUserCategoriesKeyboard();
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(keyboard.inline_keyboard.length, 5);
+  assert.equal(keyboard.inline_keyboard.slice(0, 4).flat().length, 8);
+  assert.ok(buttons.some(button => button.callback_data === "self:category:health"));
+  assert.ok(buttons.some(button => button.callback_data === "self:category:review"));
+  assert.ok(buttons.some(button => button.callback_data === "self:category:catch"));
+  assert.ok(buttons.every(button => !button.web_app));
+  assert.ok(!buttons.some(button => button.callback_data === "self:enable-all"));
+  assert.ok(buttons.every(button => !/خودکارسازی|انتشار و تبلیغات|بازی‌ها/.test(button.text)));
+  assert.deepEqual(buildSelfUserReplyKeyboard().keyboard, [[{ text: "پنل" }]]);
+});
+
+test("KageCatch dashboard hides optional external links until configured", () => {
+  const buttons = buildSelfUserDashboardKeyboard().inline_keyboard.flat();
+  assert.ok(buttons.every(button => !button.url));
+  assert.ok(buttons.some(button => button.callback_data === "account:open"));
+  assert.ok(!buttons.some(button => button.callback_data === "self:restart"));
+});
+
+
+function createFakeSelfUserReviewDb(items) {
+  const rows = new Map(items.map((item) => [item.review_id, { ...item }]));
+  return {
+    rows,
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async run() {
+          if (sql.startsWith("UPDATE manual_review_items SET status = 'expired'")) {
+            return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("UPDATE manual_review_items SET status = ?, selected_character = ?")) {
+            const [status, selected, reviewId, userId, now] = values;
+            const row = rows.get(reviewId);
+            if (!row || row.user_id !== userId || row.status !== "pending" || Date.parse(row.expires_at) <= Date.parse(now)) {
+              return { meta: { changes: 0 } };
+            }
+            row.status = status;
+            row.selected_character = selected;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error("unexpected fake review run: " + sql);
+        },
+        async first() {
+          if (!sql.includes("FROM manual_review_items WHERE review_id = ? AND user_id = ?")) {
+            throw new Error("unexpected fake review first: " + sql);
+          }
+          const row = rows.get(values[0]);
+          return row && row.user_id === values[1] ? { ...row } : null;
+        },
+        async all() {
+          if (!sql.includes("FROM manual_review_items WHERE user_id = ? AND status = 'pending'")) {
+            throw new Error("unexpected fake review all: " + sql);
+          }
+          return { results: [...rows.values()]
+            .filter((row) => row.user_id === values[0] && row.status === "pending")
+            .map((row) => ({ ...row })) };
+        },
+      };
+    },
+  };
+}
+
+test("Self-User review keyboard stays within Telegram callback limits and does not execute Catch", () => {
+  const item = {
+    review_id: "a".repeat(32),
+    spawn_id: 44,
+    anime_name: "Example Anime",
+    candidates: ["Character One", "Character Two", "Character Three"],
+  };
+  const keyboard = buildSelfUserReviewKeyboard(item);
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.equal(buttons.filter((button) => button.callback_data?.startsWith("self:review:approve:")).length, 3);
+  assert.ok(buttons.some((button) => button.callback_data === "self:review:reject:" + item.review_id && button.style === "danger"));
+  assert.ok(buttons.every((button) => new TextEncoder().encode(button.callback_data || "").byteLength <= 64));
+  assert.ok(buttons.every((button) => !/catch:on|catch:execute/.test(button.callback_data || "")));
+  assert.match(formatSelfUserReviewItem(item), /هیچ فرمان Catch ارسال نمی‌شود/);
+});
+
+test("Self-User review listing is scoped to the owner's Telegram identity", async () => {
+  const now = new Date(Date.now() + 60_000).toISOString();
+  const db = createFakeSelfUserReviewDb([
+    { review_id: "a".repeat(32), user_id: "1001", spawn_id: 1, anime_name: "A", candidates_json: '["Alpha"]', created_at: new Date().toISOString(), expires_at: now, status: "pending", selected_character: null },
+    { review_id: "b".repeat(32), user_id: "1002", spawn_id: 2, anime_name: "B", candidates_json: '["Beta"]', created_at: new Date().toISOString(), expires_at: now, status: "pending", selected_character: null },
+  ]);
+  const items = await listSelfUserPendingReviews(db, "1001");
+  assert.deepEqual(items.map((item) => item.review_id), ["a".repeat(32)]);
+});
+
+test("Self-User review resolution is owner-scoped, atomic, and only records a decision", async () => {
+  const reviewId = "c".repeat(32);
+  const db = createFakeSelfUserReviewDb([
+    { review_id: reviewId, user_id: "1001", spawn_id: 3, anime_name: "C", candidates_json: '["Gamma","Delta"]', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60_000).toISOString(), status: "pending", selected_character: null },
+  ]);
+  await assert.rejects(
+    resolveSelfUserReview(db, "1002", reviewId, "approve", 0),
+    /review_item_not_found/,
+  );
+  const result = await resolveSelfUserReview(db, "1001", reviewId, "approve", 1);
+  assert.deepEqual(result, { status: "approved", selected_character: "Delta" });
+  assert.equal(db.rows.get(reviewId).status, "approved");
+  await assert.rejects(
+    resolveSelfUserReview(db, "1001", reviewId, "reject"),
+    /review_item_already_resolved/,
+  );
+});
+
+
+test("Self-User review menu lists only the configured owner queue and records approval without dispatch", async () => {
+  const { ConnectionLinkStore } = await import("./index.mjs");
+  const store = new ConnectionLinkStore(createDurableObjectState());
+  const binding = {
+    idFromName: () => "connection-links-v1",
+    get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }),
+  };
+  await store.fetch(new Request("https://do.internal/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ telegramUserId: 1001, ownerTelegramId: "1001" }),
+  }));
+
+  const reviewId = "d".repeat(32);
+  const reviewDb = createFakeManualReviewDatabase();
+  reviewDb.rows.set(reviewId, {
+    review_id: reviewId, user_id: "1001", spawn_id: 77, anime_name: "Example Anime",
+    candidates_json: '["Alpha","Beta"]', created_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    status: "pending", selected_character: null,
+  });
+  const safetyDb = createTelegramSafetyDb();
+  const db = {
+    prepare(sql) {
+      return sql.includes("manual_review_items") ? reviewDb.prepare(sql) : safetyDb.prepare(sql);
+    },
+  };
+  const calls = [];
+  const env = {
+    SELF_USER_MODE: "true",
+    OWNER_TELEGRAM_ID: "1001",
+    CONNECT_LINKS: binding,
+    KAGECATCH_DB: db,
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+    FETCH: async (url, init) => {
+      const method = url.split("/").pop();
+      const payload = JSON.parse(init.body);
+      calls.push({ method, payload });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  const webhook = (id, data) => worker.fetch(new Request("https://kagecatch-control.ahora-project.workers.dev/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret" },
+    body: JSON.stringify({
+      update_id: id,
+      callback_query: {
+        id: "review-callback-" + id,
+        from: { id: 1001 },
+        message: { message_id: 12, chat: { id: 1001, type: "private" } },
+        data,
+      },
+    }),
+  }), env);
+
+  const opened = await webhook(801, "self:category:review");
+  assert.equal(opened.status, 200);
+  const queueView = calls.find((call) => call.method === "editMessageText");
+  assert.match(queueView.payload.text, /Example Anime/);
+  assert.match(queueView.payload.text, /Beta/);
+  const approveButton = queueView.payload.reply_markup.inline_keyboard.flat()
+    .find((button) => button.callback_data === "self:review:approve:" + reviewId + ":1");
+  assert.ok(approveButton);
+
+  calls.length = 0;
+  const approved = await webhook(802, approveButton.callback_data);
+  assert.equal(approved.status, 200);
+  assert.equal(reviewDb.rows.get(reviewId).status, "approved");
+  assert.equal(reviewDb.rows.get(reviewId).selected_character, "Beta");
+  assert.ok(calls.some((call) => call.method === "editMessageText" && /همهٔ موارد فعلی بررسی شدند/.test(call.payload.text)));
+  assert.equal(calls.some((call) => call.method === "sendMessage"), false);
 });
