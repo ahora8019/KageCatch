@@ -106,7 +106,7 @@ The eight native categories are:
 - گزارش عملیات
 - تنظیمات و راهنما
 
-Account, health, Catch, target, security, statistics, and settings routes use existing Core/Worker status surfaces. The review queue currently has Core/storage support, but its owner-facing decision interface is not yet connected; the UI reports this limitation instead of pretending the feature is ready.
+Account, health, Catch, target, security, statistics, and settings routes use existing Core/Worker status surfaces. The review queue lists the configured owner's pending D1 items, then permits the owner to approve one candidate or reject the item. These decisions are owner-scoped and use an atomic pending-state transition. Approval records a human decision only; it does not enable or send a Catch command.
 
 The optional `SELF_USER_GUIDE_MEDIA_URL` (or legacy `KAGECATCH_PANEL_IMAGE_URL`) may point to an HTTPS image or GIF sent with the `/start` guide. Optional `SELF_USER_MESSENGER_URL`, `SELF_USER_CHANNEL_URL`, and `SELF_USER_GROUP_URL` values configure external HTTPS links.
 
