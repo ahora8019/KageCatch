@@ -420,6 +420,7 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
             { name: "telegram_bot_chat_pacing" },
             { name: "telegram_bot_chat_circuit_breaker" },
             { name: "panel_requests" },
+            { name: "internal_request_nonces" },
           ] }) };
         }
         if (sql.includes("d1_migrations")) {
@@ -428,7 +429,13 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
             { name: "0002_telegram_auth_challenges.sql" },
             { name: "0003_manual_review_items.sql" },
             { name: "0004_panel_requests.sql" },
+            { name: "0005_telegram_bot_safety.sql" },
             { name: "0006_manual_review_spawn_context.sql" },
+            { name: "0007_telegram_bot_chat_pacing.sql" },
+            { name: "0008_telegram_bot_chat_circuit_breaker.sql" },
+            { name: "0009_durable_job_queue.sql" },
+            { name: "0010_d1_catch_admission.sql" },
+            { name: "0011_worker_replay_nonces.sql" },
           ] }) };
         }
         throw new Error("unexpected health query");
@@ -456,16 +463,22 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
   assert.equal(health.python_core, "degraded");
   assert.equal(health.last_telegram_error_at, new Date(1794572719 * 1000).toISOString());
   assert.equal(health.d1_storage, "ready");
-  assert.equal(health.d1_required_tables, 3);
-  assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests"]);
-  assert.equal(health.d1_migration_count, 5);
-  assert.equal(health.d1_latest_migration, "0006_manual_review_spawn_context.sql");
+  assert.equal(health.d1_required_tables, 4);
+  assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests", "internal_request_nonces"]);
+  assert.equal(health.d1_migration_count, 11);
+  assert.equal(health.d1_latest_migration, "0011_worker_replay_nonces.sql");
   assert.deepEqual(health.d1_migration_names, [
     "0001_telegram_sessions.sql",
     "0002_telegram_auth_challenges.sql",
     "0003_manual_review_items.sql",
     "0004_panel_requests.sql",
+    "0005_telegram_bot_safety.sql",
     "0006_manual_review_spawn_context.sql",
+    "0007_telegram_bot_chat_pacing.sql",
+    "0008_telegram_bot_chat_circuit_breaker.sql",
+    "0009_durable_job_queue.sql",
+    "0010_d1_catch_admission.sql",
+    "0011_worker_replay_nonces.sql",
   ]);
   assert.equal(calls.length, 3);
 });
@@ -534,9 +547,11 @@ async function makeSignedSessionStoreRequest(method, userId, payload, secret, no
 function createFakeD1SessionDatabase() {
   const rows = new Map();
   const challengeRows = new Map();
+  const nonceRows = new Map();
   return {
     rows,
     challengeRows,
+    nonceRows,
     prepare(sql) {
       return {
         async all() {
@@ -567,6 +582,13 @@ function createFakeD1SessionDatabase() {
               throw new Error("unexpected D1 statement");
             },
             async first() {
+              if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+                const [nonce, expiresAt, createdAt, now] = values;
+                const existing = nonceRows.get(nonce);
+                if (existing && existing.expires_at_ms > now) return null;
+                nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+                return { nonce };
+              }
               if (sql.startsWith("SELECT encrypted_session FROM telegram_sessions")) {
                 const value = rows.get(values[0]);
                 return value === undefined ? null : { encrypted_session: value };
@@ -597,9 +619,10 @@ test("signed internal session store persists, retrieves, and deletes encrypted c
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const put = await worker.fetch(await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext: "ZW5jcnlwdGVkLWJsb2I=" }, secret), env);
   assert.equal(put.status, 200);
+  assert.equal(DB.nonceRows.size, 1);
   assert.equal(DB.rows.get("7135051954"), "ZW5jcnlwdGVkLWJsb2I=");
   const get = await worker.fetch(await makeSignedSessionStoreRequest("GET", "7135051954", undefined, secret), env);
   assert.equal(get.status, 200);
@@ -615,7 +638,7 @@ test("signed auth challenge store persists, retrieves, and deletes encrypted pay
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const ciphertext = "ZW5jcnlwdGVkLWF1dGgtY2hhbGxlbmdl";
   const put = await worker.fetch(await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret, undefined, "auth-challenge"), env);
   assert.equal(put.status, 200);
@@ -637,7 +660,7 @@ test("signed internal session index lists only user IDs and never session cipher
   const DB = createFakeD1SessionDatabase();
   DB.rows.set("2002", "ciphertext-two");
   DB.rows.set("1001", "ciphertext-one");
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const response = await worker.fetch(
     await makeSignedSessionStoreRequest("GET", "users", undefined, secret),
     env,
@@ -651,7 +674,7 @@ test("internal session store rejects unsigned requests and replays", async () =>
   const nonceStore = new ConnectionLinkStore(createDurableObjectState());
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: createFakeD1SessionDatabase() };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: createFakeD1SessionDatabase() };
   const unsigned = await worker.fetch(new Request("https://kagecatch-control.ahora-project.workers.dev/internal/session-store/7135051954", { method: "GET" }), env);
   assert.equal(unsigned.status, 401);
   const request = await makeSignedSessionStoreRequest("GET", "7135051954", undefined, secret, "b".repeat(32));
@@ -667,7 +690,7 @@ test("internal session store retains a hard 16 KiB request body ceiling", async 
   const nonceStore = new ConnectionLinkStore(createDurableObjectState());
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: createFakeD1SessionDatabase() };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: createFakeD1SessionDatabase() };
   const ciphertext = "A".repeat(17000);
   const request = await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret);
   const requestBody = await request.clone().arrayBuffer();
@@ -682,7 +705,7 @@ test("internal session store accepts Fernet-sized encrypted session payloads", a
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   // Fernet + Base64 for the Core's bounded StringSession can exceed 8 KiB.
   const ciphertext = "A".repeat(12000);
   const request = await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret);
@@ -699,7 +722,7 @@ test("internal auth challenge store accepts Fernet-sized encrypted checkpoint pa
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => nonceStore.fetch(new Request(input, init)) }) };
   const secret = "test-core-session-store-secret-with-32-bytes-minimum";
   const DB = createFakeD1SessionDatabase();
-  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: DB };
+  const env = { CORE_API_SECRET: secret, KAGECATCH_DB: DB };
   const ciphertext = "A".repeat(12000);
   const request = await makeSignedSessionStoreRequest("PUT", "7135051954", { ciphertext }, secret, undefined, "auth-challenge");
   const requestBody = await request.clone().arrayBuffer();
@@ -961,8 +984,10 @@ async function makeSignedManualReviewRequest(payload, secret, nonce = crypto.ran
 
 function createFakeManualReviewDatabase() {
   const rows = new Map();
+  const nonceRows = new Map();
   return {
     rows,
+    nonceRows,
     prepare(sql) {
       return {
         bind(...values) {
@@ -1019,6 +1044,13 @@ function createFakeManualReviewDatabase() {
               throw new Error("unexpected D1 run: " + sql);
             },
             async first() {
+              if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+                const [nonce, expiresAt, createdAt, now] = values;
+                const existing = nonceRows.get(nonce);
+                if (existing && existing.expires_at_ms > now) return null;
+                nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+                return { nonce };
+              }
               if (sql.startsWith("SELECT review_id, user_id, spawn_id, anime_name, candidates_json FROM manual_review_items WHERE review_id = ?")) {
                 const row = rows.get(values[0]);
                 return row ? { ...row } : null;
@@ -1210,9 +1242,10 @@ test("scheduled keepalive reports Render failures without crashing the Cron invo
 });
 
 
-test("scheduled keepalive never drains the panel queue or depends on D1", async () => {
+test("scheduled keepalive performs only bounded nonce cleanup and the Core liveness check", async () => {
   let keepaliveCalls = 0;
   let databaseCalls = 0;
+  let cleanupSql = "";
   const result = await worker.scheduled(
     { cron: "*/10 * * * *", scheduledTime: Date.now() },
     {
@@ -1221,16 +1254,22 @@ test("scheduled keepalive never drains the panel queue or depends on D1", async 
         return new Response("alive", { status: 200 });
       },
       KAGECATCH_DB: {
-        prepare() {
+        prepare(sql) {
           databaseCalls += 1;
-          throw new Error("scheduled keepalive must not touch the panel queue");
+          cleanupSql = sql;
+          return {
+            bind() { return this; },
+            async run() { return { meta: { changes: 0 } }; },
+          };
         },
       },
     },
   );
   assert.equal(result.status, 200);
   assert.equal(keepaliveCalls, 1);
-  assert.equal(databaseCalls, 0);
+  assert.equal(databaseCalls, 1);
+  assert.match(cleanupSql, /DELETE FROM internal_request_nonces/);
+  assert.doesNotMatch(cleanupSql, /panel_requests/);
 });
 
 
@@ -1531,7 +1570,8 @@ async function makeSignedJobQueueRequest(payload, secret, nonce = crypto.randomU
 
 function createFakeJobQueueDatabase() {
   const rows = new Map();
-  return { rows, prepare(sql) { let values=[]; return { bind(...v) { values=v; return this; },
+  const nonceRows = new Map();
+  return { rows, nonceRows, prepare(sql) { let values=[]; return { bind(...v) { values=v; return this; },
     async run() {
       if (sql.startsWith("INSERT OR IGNORE INTO catch_jobs")) {
         const [job_id,job_type,payload_json,priority,max_attempts,idempotency_key,run_after,created_at,updated_at]=values;
@@ -1540,7 +1580,18 @@ function createFakeJobQueueDatabase() {
       }
       throw new Error("unexpected fake D1 run: "+sql);
     },
-    async first() { if(sql.includes("WHERE job_id=?")) return rows.get(values[0])||null; if(sql.includes("WHERE idempotency_key = ?")) return [...rows.values()].find(r=>r.idempotency_key===values[0])||null; throw new Error("unexpected fake D1 first: "+sql); },
+    async first() {
+      if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+        const [nonce, expiresAt, createdAt, now] = values;
+        const existing = nonceRows.get(nonce);
+        if (existing && existing.expires_at_ms > now) return null;
+        nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+        return { nonce };
+      }
+      if(sql.includes("WHERE job_id=?")) return rows.get(values[0])||null;
+      if(sql.includes("WHERE idempotency_key = ?")) return [...rows.values()].find(r=>r.idempotency_key===values[0])||null;
+      throw new Error("unexpected fake D1 first: "+sql);
+    },
     async all() {
       if(sql.includes("UPDATE catch_jobs SET status='running'")) {
         const [worker_id,lease_until,updated_at,now,...types]=values;
@@ -1568,7 +1619,8 @@ test("D1 durable job queue authenticates enqueue and atomically claims a fenced 
 
 function createFakeCatchAdmissionDatabase() {
   const rows = new Map();
-  return { rows, prepare(sql) { let values = []; return {
+  const nonceRows = new Map();
+  return { rows, nonceRows, prepare(sql) { let values = []; return {
     bind(...args) { values = args; return this; },
     async run() {
       if (!sql.includes("INSERT INTO catch_admission_attempts")) throw new Error("unexpected catch admission run: " + sql);
@@ -1580,6 +1632,13 @@ function createFakeCatchAdmissionDatabase() {
       return { meta: { changes: 1 } };
     },
     async first() {
+      if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+        const [nonce, expiresAt, createdAt, now] = values;
+        const existing = nonceRows.get(nonce);
+        if (existing && existing.expires_at_ms > now) return null;
+        nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+        return { nonce };
+      }
       if (!sql.includes("SELECT 1 AS found FROM catch_admission_attempts")) throw new Error("unexpected catch admission first: " + sql);
       return rows.has(values[0]) ? { found: 1 } : null;
     },

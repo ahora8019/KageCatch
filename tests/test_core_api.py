@@ -190,6 +190,34 @@ class CoreApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"service": "KageCatch Core", "status": "alive"})
 
+    def test_public_readiness_endpoint_reports_runtime_state_without_secrets(self):
+        response = self.client.get("/readyz")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "service": "KageCatch Core",
+            "status": "ready",
+            "checks": {
+                "core_auth": True,
+                "session_manager": True,
+                "execution_runtime": True,
+            },
+        })
+        self.assertNotIn(SECRET, response.text)
+
+    def test_public_readiness_endpoint_fails_when_execution_runtime_is_missing(self):
+        app = create_app(
+            core_secret=SECRET,
+            runtime=object(),
+            session_manager=None,
+            auth_flow=None,
+            nonce_store=InMemoryNonceStore(),
+        )
+        with TestClient(app) as client:
+            response = client.get("/readyz")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "degraded")
+        self.assertFalse(response.json()["checks"]["session_manager"])
+
     def test_signed_health_endpoint_reports_runtime_readiness(self):
         path = "/v1/health"
         response = self.client.get(path, headers=signed_headers("GET", path))

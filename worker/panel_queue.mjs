@@ -1,3 +1,5 @@
+import { claimInternalNonce } from "./replay_nonce.mjs";
+
 const QUEUE_PATH = "/internal/panel-requests";
 const MAX_QUEUE_BODY_BYTES = 4096;
 const PANEL_TTL_MINUTES = 10;
@@ -19,7 +21,7 @@ function validPayload(payload) {
 }
 
 async function verifySignedRequest(request, env, rawBody) {
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32 || !env.CONNECT_LINKS) return 503;
+  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return 503;
   const timestampRaw = request.headers.get("X-KageCatch-Timestamp") || "";
   const nonce = request.headers.get("X-KageCatch-Nonce") || "";
   const supplied = request.headers.get("X-KageCatch-Signature") || "";
@@ -34,14 +36,13 @@ async function verifySignedRequest(request, env, rawBody) {
   let difference = expected.length ^ supplied.length;
   for (let i = 0; i < expected.length; i += 1) difference |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
   if (difference !== 0) return 401;
-  const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-  const claim = await stub.fetch("https://connect-links.internal/claim-nonce", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nonce, expiresAt: Date.now() + 120000 }),
-  });
-  if (claim.status === 409) return 409;
-  if (!claim.ok) return 503;
-  return 200;
+  try {
+    const claimed = await claimInternalNonce(env, nonce);
+    if (!claimed) return 409;
+    return 200;
+  } catch {
+    return 503;
+  }
 }
 
 export async function enqueuePanelRequestAndDispatch(request, env, ctx, sendTelegram) {

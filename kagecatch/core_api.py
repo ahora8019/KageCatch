@@ -457,7 +457,26 @@ def create_app(
 
     @app.get("/healthz")
     async def liveness():
+        # Liveness says only that the process is responding.
         return {"service": "KageCatch Core", "status": "alive"}
+
+    @app.get("/readyz")
+    async def readiness():
+        # Readiness is distinct from liveness and never returns secret values.
+        checks = {
+            "core_auth": bool(secret),
+            "session_manager": session_manager is not None,
+            "execution_runtime": runtime is not None,
+        }
+        ready = all(checks.values())
+        return JSONResponse(
+            status_code=200 if ready else 503,
+            content={
+                "service": "KageCatch Core",
+                "status": "ready" if ready else "degraded",
+                "checks": checks,
+            },
+        )
 
     @app.get("/v1/health", dependencies=[Depends(require_core_auth)])
     async def core_health():

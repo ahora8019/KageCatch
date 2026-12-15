@@ -1,4 +1,5 @@
 import { enqueuePanelRequestAndDispatch, processPanelQueue, handlePanelCallback } from "./panel_queue.mjs";
+import { claimInternalNonce, cleanupExpiredReplayNonces } from "./replay_nonce.mjs";
 import { buildLoginCodeKeyboard, maskLoginCode, parseLoginCodeCallback, validatePhoneNumber } from "./telegram_login_ui.mjs";
 import { TelegramApiError, waitForTelegramSendPermit, waitForTelegramChatPermit, recordTelegramApiFailure, assertTelegramChatCircuitClosed, recordTelegramChatApiFailure, recordTelegramChatApiSuccess, getTelegramSafetySnapshot, recoverTelegramGlobalPause, recoverTelegramChatCircuit, isTelegramMutatingMethod, isValidTelegramMethod } from "./telegram_safety.mjs";
 const WEBHOOK_PATH = "/webhook";
@@ -541,7 +542,7 @@ async function health(env) {
       corePromise,
       d1Promise,
     ]);
-    const requiredD1Tables = ["telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker"];
+    const requiredD1Tables = ["telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "internal_request_nonces"];
     const d1RequiredTables = d1 ? requiredD1Tables.filter((name) => d1.tableNames.includes(name)).length : null;
     const expectedUrl = new URL(WEBHOOK_PATH, "https://kagecatch-control.ahora-project.workers.dev").toString();
     return json({
@@ -555,7 +556,7 @@ async function health(env) {
       last_telegram_error_at: Number.isSafeInteger(webhook.last_error_date)
         ? new Date(webhook.last_error_date * 1000).toISOString()
         : null,
-      d1_storage: d1RequiredTables === 3 ? "ready" : d1RequiredTables === null ? "unavailable" : "schema_incomplete",
+      d1_storage: d1RequiredTables === requiredD1Tables.length ? "ready" : d1RequiredTables === null ? "unavailable" : "schema_incomplete",
       d1_required_tables: d1RequiredTables,
       d1_tables: d1?.tableNames ?? [],
       d1_migration_count: d1?.migrationNames?.length ?? null,
@@ -1594,7 +1595,7 @@ async function internalManualReviewStore(request, env) {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "unsupported_media_type" }, 415);
   if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return json({ error: "storage_auth_not_configured" }, 503);
-  if (!env.KAGECATCH_DB || !env.CONNECT_LINKS) return json({ error: "storage_not_configured" }, 503);
+  if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
 
   let rawBody;
   try { rawBody = new Uint8Array(await request.arrayBuffer()); } catch { return json({ error: "invalid_request" }, 400); }
@@ -1615,13 +1616,10 @@ async function internalManualReviewStore(request, env) {
   for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
   if (difference !== 0) return json({ error: "invalid_signature" }, 401);
 
-  const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-  const claim = await stub.fetch("https://connect-links.internal/claim-nonce", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nonce, expiresAt: Date.now() + 120000 }),
-  });
-  if (claim.status === 409) return json({ error: "request_replayed" }, 409);
-  if (!claim.ok) return json({ error: "replay_guard_unavailable" }, 503);
+  let nonceClaimed;
+  try { nonceClaimed = await claimInternalNonce(env, nonce); }
+  catch { return json({ error: "replay_guard_unavailable" }, 503); }
+  if (!nonceClaimed) return json({ error: "request_replayed" }, 409);
 
   let payload;
   try { payload = JSON.parse(new TextDecoder().decode(rawBody)); }
@@ -1727,7 +1725,7 @@ function jobRowToItem(r) {
 async function internalJobQueue(request,env) {
   if(request.method!=="POST") return json({error:"method_not_allowed"},405);
   if(!(request.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) return json({error:"unsupported_media_type"},415);
-  if(!env.CORE_API_SECRET||String(env.CORE_API_SECRET).length<32||!env.KAGECATCH_DB||!env.CONNECT_LINKS) return json({error:"storage_not_configured"},503);
+  if(!env.CORE_API_SECRET||String(env.CORE_API_SECRET).length<32||!env.KAGECATCH_DB) return json({error:"storage_not_configured"},503);
   const body=new Uint8Array(await request.arrayBuffer()); if(body.byteLength>65536)return json({error:"request_too_large"},413);
   const ts=request.headers.get("X-KageCatch-Timestamp")||"", nonce=request.headers.get("X-KageCatch-Nonce")||"", sig=request.headers.get("X-KageCatch-Signature")||"";
   if(!/^\d{10,12}$/.test(ts)||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce)||!/^[a-f0-9]{64}$/.test(sig)||Math.abs(Date.now()/1000-Number(ts))>60)return json({error:"invalid_auth_headers"},401);
@@ -1735,9 +1733,10 @@ async function internalJobQueue(request,env) {
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.CORE_API_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const bytes=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode([ts,nonce,"POST",new URL(request.url).pathname,hash].join("\n"))));
   const expected=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(""); let diff=expected.length^sig.length; for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^sig.charCodeAt(i); if(diff)return json({error:"invalid_signature"},401);
-  const stub=env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-  const replay=await stub.fetch("https://connect-links.internal/claim-nonce",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({nonce,expiresAt:Date.now()+120000})});
-  if(replay.status===409)return json({error:"request_replayed"},409); if(!replay.ok)return json({error:"replay_guard_unavailable"},503);
+  let nonceClaimed;
+  try { nonceClaimed = await claimInternalNonce(env, nonce); }
+  catch { return json({ error: "replay_guard_unavailable" }, 503); }
+  if (!nonceClaimed) return json({ error: "request_replayed" }, 409);
   let p; try{p=JSON.parse(new TextDecoder().decode(body));}catch{return json({error:"invalid_request"},400);} if(!p||typeof p!=="object"||Array.isArray(p))return json({error:"invalid_request"},400);
   const now=Date.now()/1000, db=env.KAGECATCH_DB;
   try {
@@ -1797,7 +1796,7 @@ async function internalSessionStore(request, env) {
   if (!match && !listUsers) return json({ error: "not_found" }, 404);
   if (listUsers ? request.method !== "GET" : !["GET", "PUT", "DELETE"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
   if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return json({ error: "storage_auth_not_configured" }, 503);
-  if (!env.KAGECATCH_DB || !env.CONNECT_LINKS) return json({ error: "storage_not_configured" }, 503);
+  if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
   const userId = match?.[1];
   if (!listUsers && Number(userId) > (2 ** 52 - 1)) return json({ error: "invalid_user_id" }, 400);
   let rawBody;
@@ -1820,14 +1819,10 @@ async function internalSessionStore(request, env) {
   let difference = expected.length ^ supplied.length;
   for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
   if (difference !== 0) return json({ error: "invalid_signature" }, 401);
-  const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-  const claim = await stub.fetch("https://connect-links.internal/claim-nonce", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nonce, expiresAt: Date.now() + 120000 }),
-  });
-  if (claim.status === 409) return json({ error: "request_replayed" }, 409);
-  if (!claim.ok) return json({ error: "replay_guard_unavailable" }, 503);
+  let nonceClaimed;
+  try { nonceClaimed = await claimInternalNonce(env, nonce); }
+  catch { return json({ error: "replay_guard_unavailable" }, 503); }
+  if (!nonceClaimed) return json({ error: "request_replayed" }, 409);
   if (listUsers) {
     if (rawBody.byteLength !== 0) return json({ error: "unexpected_request_body" }, 400);
     try {
@@ -1871,7 +1866,7 @@ async function internalAuthChallengeStore(request, env) {
   if (!match) return json({ error: "not_found" }, 404);
   if (!["GET", "PUT", "DELETE"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
   if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return json({ error: "storage_auth_not_configured" }, 503);
-  if (!env.KAGECATCH_DB || !env.CONNECT_LINKS) return json({ error: "storage_not_configured" }, 503);
+  if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
   const userId = match[1];
   if (Number(userId) > (2 ** 52 - 1)) return json({ error: "invalid_user_id" }, 400);
   let rawBody;
@@ -1894,14 +1889,10 @@ async function internalAuthChallengeStore(request, env) {
   let difference = expected.length ^ supplied.length;
   for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
   if (difference !== 0) return json({ error: "invalid_signature" }, 401);
-  const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-  const claim = await stub.fetch("https://connect-links.internal/claim-nonce", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nonce, expiresAt: Date.now() + 120000 }),
-  });
-  if (claim.status === 409) return json({ error: "request_replayed" }, 409);
-  if (!claim.ok) return json({ error: "replay_guard_unavailable" }, 503);
+  let nonceClaimed;
+  try { nonceClaimed = await claimInternalNonce(env, nonce); }
+  catch { return json({ error: "replay_guard_unavailable" }, 503); }
+  if (!nonceClaimed) return json({ error: "request_replayed" }, 409);
   let payload = null;
   if (rawBody.byteLength) {
     try { payload = JSON.parse(new TextDecoder().decode(rawBody)); }
@@ -1930,9 +1921,23 @@ async function internalAuthChallengeStore(request, env) {
 
 
 export default {
-  async scheduled(controller, env) {
+  async scheduled(controller, env, ctx) {
     if (controller?.cron !== "*/10 * * * *") {
       return { skipped: true, reason: "not_render_keepalive_schedule" };
+    }
+    if (env?.KAGECATCH_DB) {
+      const cleanup = cleanupExpiredReplayNonces(env.KAGECATCH_DB)
+        .then((deleted) => {
+          if (deleted > 0) console.log(JSON.stringify({ event: "replay_nonce_cleanup", deleted }));
+        })
+        .catch((error) => {
+          console.warn(JSON.stringify({
+            event: "replay_nonce_cleanup_failed",
+            error_name: typeof error?.name === "string" ? error.name.slice(0, 64) : "Error",
+          }));
+        });
+      if (typeof ctx?.waitUntil === "function") ctx.waitUntil(cleanup);
+      else await cleanup;
     }
     return keepRenderCoreWarm(env, controller);
   },
