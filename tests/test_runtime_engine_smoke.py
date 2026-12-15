@@ -101,7 +101,7 @@ class RuntimeEngineSmokeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNotNone(detected)
         self.assertEqual(detected.metadata.character_name, "Naruto Uzumaki")
-        self.assertEqual(detected.metadata.character_recognition_status, "known")
+        self.assertEqual(detected.metadata.additional["character_recognition_status"], "known")
 
         admission = FakeAdmission()
         engine = CatchEngine(
