@@ -107,8 +107,24 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             queue = D1JobQueue(BASE_URL, SECRET, client=client)
-            with self.assertRaises((TypeError, ValueError)):
+            with self.assertRaises(RuntimeError):
                 await queue.recover_expired()
+
+    async def test_count_endpoints_reject_bool_and_negative_values(self):
+        responses = iter([
+            {"count": True},
+            {"count": -1},
+        ])
+
+        async def handler(request):
+            return httpx.Response(200, json=next(responses))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            queue = D1JobQueue(BASE_URL, SECRET, client=client)
+            with self.assertRaises(RuntimeError):
+                await queue.pending_count()
+            with self.assertRaises(RuntimeError):
+                await queue.dead_letter_count()
 
 
 if __name__ == "__main__":
