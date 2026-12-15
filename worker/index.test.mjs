@@ -464,7 +464,7 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
   assert.equal(health.last_telegram_error_at, new Date(1794572719 * 1000).toISOString());
   assert.equal(health.d1_storage, "ready");
   assert.equal(health.d1_required_tables, 4);
-  assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests"]);
+  assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests", "internal_request_nonces"]);
   assert.equal(health.d1_migration_count, 11);
   assert.equal(health.d1_latest_migration, "0011_worker_replay_nonces.sql");
   assert.deepEqual(health.d1_migration_names, [
@@ -1242,9 +1242,10 @@ test("scheduled keepalive reports Render failures without crashing the Cron invo
 });
 
 
-test("scheduled keepalive never drains the panel queue or depends on D1", async () => {
+test("scheduled keepalive performs only bounded nonce cleanup and the Core liveness check", async () => {
   let keepaliveCalls = 0;
   let databaseCalls = 0;
+  let cleanupSql = "";
   const result = await worker.scheduled(
     { cron: "*/10 * * * *", scheduledTime: Date.now() },
     {
@@ -1253,16 +1254,22 @@ test("scheduled keepalive never drains the panel queue or depends on D1", async 
         return new Response("alive", { status: 200 });
       },
       KAGECATCH_DB: {
-        prepare() {
+        prepare(sql) {
           databaseCalls += 1;
-          throw new Error("scheduled keepalive must not touch the panel queue");
+          cleanupSql = sql;
+          return {
+            bind() { return this; },
+            async run() { return { meta: { changes: 0 } }; },
+          };
         },
       },
     },
   );
   assert.equal(result.status, 200);
   assert.equal(keepaliveCalls, 1);
-  assert.equal(databaseCalls, 0);
+  assert.equal(databaseCalls, 1);
+  assert.match(cleanupSql, /DELETE FROM internal_request_nonces/);
+  assert.doesNotMatch(cleanupSql, /panel_requests/);
 });
 
 
