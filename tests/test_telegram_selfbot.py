@@ -32,10 +32,13 @@ class FakeClient:
 class FakeMessageEvent:
     is_private = True
     chat_id = 12345
+    sender_id = 12345
+    out = True
 
     def __init__(self, text):
         self.raw_text = text
         self.responses = []
+        self.deleted = False
 
     async def respond(self, text, buttons=None):
         self.responses.append({"text": text, "buttons": buttons})
@@ -113,7 +116,9 @@ class TelegramSelfbotTests(unittest.IsolatedAsyncioTestCase):
         # Saved Messages must not fall back to Telethon inline keyboards.
         panel_event = FakeMessageEvent(".پنل")
         await outgoing(panel_event)
-        self.assertEqual(panel_event.responses, [])
+        self.assertTrue(panel_event.responses)
+        self.assertIn("پیکربندی نشده", panel_event.responses[0]["text"])
+        self.assertFalse(panel_event.deleted)
 
         off_event = FakeMessageEvent(".خاموش")
         await outgoing(off_event)
@@ -129,10 +134,6 @@ class TelegramSelfbotTests(unittest.IsolatedAsyncioTestCase):
         await outgoing(event)
         self.assertFalse(controller.is_enabled("12345"))
         self.assertEqual(event.responses, [])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class FakeGroupMessageEvent:
@@ -227,7 +228,47 @@ class TelegramPanelTriggerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, [])
         self.assertFalse(event.deleted)
 
-    async def test_private_chat_is_not_accepted_for_in_chat_bot_panel(self):
+    async def test_saved_messages_panel_command_is_queued_to_the_owner(self):
+        calls = []
+        async def enqueue(**task):
+            calls.append(task)
+            return {"accepted": True, "request_id": "private-1"}
+
+        controller = TelegramSelfbotController(panel_requester=enqueue)
+        client = FakeClient()
+        await controller.attach(client, "12345")
+        event = FakeGroupMessageEvent(".پنل")
+        event.is_group = False
+        event.is_private = True
+        event.chat_id = 12345
+        await client.handlers[1][0](event)
+
+        self.assertEqual(calls, [{
+            "owner_id": "12345",
+            "chat_id": 12345,
+            "source_message_id": 987,
+        }])
+        self.assertTrue(event.deleted)
+
+    async def test_private_panel_command_cannot_send_to_another_person(self):
+        calls = []
+        async def enqueue(**task):
+            calls.append(task)
+            return {"accepted": True}
+
+        controller = TelegramSelfbotController(panel_requester=enqueue)
+        client = FakeClient()
+        await controller.attach(client, "12345")
+        event = FakeGroupMessageEvent(".panel")
+        event.is_group = False
+        event.is_private = True
+        event.chat_id = 987654
+        await client.handlers[1][0](event)
+
+        self.assertEqual(calls, [])
+        self.assertFalse(event.deleted)
+
+    async def test_panel_sender_is_resolved_when_telethon_event_is_lazy(self):
         calls = []
         async def enqueue(**task):
             calls.append(task)
@@ -237,10 +278,17 @@ class TelegramPanelTriggerTests(unittest.IsolatedAsyncioTestCase):
         client = FakeClient()
         await controller.attach(client, "12345")
         event = FakeGroupMessageEvent()
-        event.is_group = False
-        event.is_private = True
-        event.chat_id = 12345
+        event.sender_id = None
+
+        async def get_sender():
+            return types.SimpleNamespace(id=12345)
+
+        event.get_sender = get_sender
         await client.handlers[1][0](event)
 
-        self.assertEqual(calls, [])
-        self.assertFalse(event.deleted)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(event.deleted)
+
+
+if __name__ == "__main__":
+    unittest.main()
