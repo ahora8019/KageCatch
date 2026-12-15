@@ -1,6 +1,6 @@
 name = "kagecatch-control"
 main = "worker/index.mjs"
-compatibility_date = "2026-11-03"
+compatibility_date = "2026-12-15"
 workers_dev = true
 
 [[durable_objects.bindings]]
