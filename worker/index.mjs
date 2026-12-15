@@ -216,19 +216,12 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
   const channel = link(env.SELF_USER_CHANNEL_URL);
   const group = link(env.SELF_USER_GROUP_URL);
   const rows = [
-    [
-      { text: "وضعیت موتور Catch", callback_data: "catch:open", style: "primary" },
-      { text: "توقف ایمن", callback_data: "catch:off", style: "danger" },
-    ],
-    [{ text: "حساب و نشست ◈", callback_data: "account:open" }],
-    [
-      { text: "وضعیت عملیات ▤", callback_data: "self:stats", style: "primary" },
-      { text: "بروزرسانی ⟳", callback_data: "self:refresh" },
-    ],
+    [{ text: "🎯 وضعیت Catch Engine", callback_data: "catch:engine" }, { text: "👤 حساب و نشست", callback_data: "account:open" }],
+    [{ text: "📥 صف بازبینی", callback_data: "self:category:review" }, { text: "🩺 سلامت هسته", callback_data: "self:category:health" }],
+    [{ text: "🔄 بروزرسانی وضعیت", callback_data: "self:refresh" }, { text: "🔌 بازیابی اتصال", callback_data: "self:recover" }],
   ];
   if (messenger) rows.push([{ text: "پیام‌رسان اختصاصی", url: messenger }]);
-  rows.push([{ text: "بازیابی اتصال ↻", callback_data: "self:recover" }]);
-  const links = [{ text: "مرکز عملیات ◈", callback_data: "menu:main" }];
+  const links = [{ text: "⌂ داشبورد اصلی", callback_data: "menu:main" }];
   if (channel) links.push({ text: "کانال", url: channel });
   if (group) links.push({ text: "گروه", url: group });
   rows.push(links);
@@ -236,36 +229,30 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
 }
 
 export function buildSelfUserCategoriesKeyboard() {
-  // KageCatch's own product map: each destination names a real system domain,
-  // not a generic automation-bot feature catalogue.
-  const categories = [
-    ["حساب و نشست ◈", "self:category:account"],
-    ["سلامت هسته ⌁", "self:category:health"],
-    ["موتور Catch 🎯", "self:category:catch"],
-    ["مقصدها و منابع ⛭", "self:category:targets"],
-    ["صف بازبینی ◷", "self:category:review"],
-    ["ایمنی و حریم خصوصی ◇", "self:category:security"],
-    ["گزارش عملیات ▤", "self:category:stats"],
-    ["تنظیمات و راهنما ⚙", "self:category:settings"],
+  const rows = [
+    [{ text: "👤 حساب و نشست", callback_data: "self:category:account" }, { text: "🩺 سلامت هسته", callback_data: "self:category:health" }],
+    [{ text: "🎯 موتور Catch", callback_data: "self:category:catch" }, { text: "🤖 مقصدها", callback_data: "self:category:targets" }],
+    [{ text: "📥 صف بازبینی", callback_data: "self:category:review" }, { text: "🛡️ امنیت و حریم خصوصی", callback_data: "self:category:security" }],
+    [{ text: "📊 گزارش عملیات", callback_data: "self:category:stats" }, { text: "⚙️ تنظیمات", callback_data: "self:category:settings" }],
+    [{ text: "❓ راهنما", callback_data: "self:help" }, { text: "⌂ بازگشت به داشبورد", callback_data: "menu:main" }],
   ];
-  return { inline_keyboard: [
-    [ { text: categories[0][0], callback_data: categories[0][1], style: "primary" }, { text: categories[1][0], callback_data: categories[1][1], style: "primary" } ],
-    [ { text: categories[2][0], callback_data: categories[2][1], style: "primary" }, { text: categories[3][0], callback_data: categories[3][1], style: "primary" } ],
-    [ { text: categories[4][0], callback_data: categories[4][1], style: "primary" }, { text: categories[5][0], callback_data: categories[5][1], style: "primary" } ],
-    [ { text: categories[6][0], callback_data: categories[6][1], style: "primary" }, { text: categories[7][0], callback_data: categories[7][1], style: "primary" } ],
-    [
-      { text: "راهنما", callback_data: "self:help" },
-      { text: "زبان", callback_data: "self:language" },
-      { text: "بستن", callback_data: "self:close" },
-    ],
-  ] };
+  return { inline_keyboard: rows };
 }
 
 export function buildSelfUserReplyKeyboard() {
   return { keyboard: [[{ text: "پنل" }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: "یک دستور یا پیام بفرستید…" };
 }
 
-const BACK_MENU = { inline_keyboard: [[{ text: "⬅️ منوی اصلی", callback_data: "menu:main" }]] };
+function buildSubmenuKeyboard(rows = [], parent = null) {
+  const keyboard = rows.filter((row) => Array.isArray(row) && row.length > 0);
+  if (parent && typeof parent.callback_data === "string" && typeof parent.text === "string") {
+    keyboard.push([{ text: parent.text, callback_data: parent.callback_data }]);
+  }
+  keyboard.push([{ text: "⌂ داشبورد اصلی", callback_data: "menu:main" }]);
+  return { inline_keyboard: keyboard };
+}
+
+const BACK_MENU = buildSubmenuKeyboard();
 
 export function formatSelfUserReviewItem(item, position = 1, total = 1) {
   const candidates = Array.isArray(item?.candidates) ? item.candidates : [];
