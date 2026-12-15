@@ -7,8 +7,10 @@ those candidates against trusted local records and fails closed on uncertainty.
 
 from __future__ import annotations
 
+import json
 import math
 import unicodedata
+from pathlib import Path
 from dataclasses import dataclass
 from itertools import islice
 from typing import Iterable, Literal
@@ -180,7 +182,8 @@ class CharacterRecognitionEngine:
         if top.confidence < self.confidence_threshold:
             return CharacterRecognitionResult(
                 status="review", character=None, confidence=top.confidence,
-                proposed_name=top.name, reason="low_confidence",
+                proposed_name=record.canonical_name if record is not None else top.name,
+                reason="low_confidence",
             )
 
         if record is None:
@@ -192,3 +195,43 @@ class CharacterRecognitionEngine:
         return CharacterRecognitionResult(
             status="known", character=record, confidence=top.confidence,
         )
+
+
+def load_character_catalog(path: str | Path | None = None) -> CharacterCatalog:
+    """Load the trusted local catalog used to canonicalize model suggestions.
+
+    A missing file is not silently converted into an empty catalog: production
+    startup should surface a packaging/configuration error rather than claim
+    recognition is configured when no identities can be resolved.
+    """
+    catalog_path = (
+        Path(path).expanduser()
+        if path is not None
+        else Path(__file__).resolve().parents[1] / "data" / "character_catalog.json"
+    )
+    try:
+        payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("character catalog could not be loaded") from exc
+
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != 1
+        or not isinstance(payload.get("characters"), list)
+    ):
+        raise ValueError("character catalog must use schema_version 1 and a characters list")
+
+    records: list[CharacterRecord] = []
+    for entry in payload["characters"]:
+        if not isinstance(entry, dict):
+            raise ValueError("character catalog entries must be objects")
+        aliases = entry.get("aliases", [])
+        if not isinstance(aliases, list) or any(not isinstance(alias, str) for alias in aliases):
+            raise ValueError("character aliases must be a list of strings")
+        records.append(CharacterRecord(
+            character_id=entry.get("character_id"),
+            canonical_name=entry.get("canonical_name"),
+            anime_name=entry.get("anime_name"),
+            aliases=tuple(aliases),
+        ))
+    return CharacterCatalog(records)

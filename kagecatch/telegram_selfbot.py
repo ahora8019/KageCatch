@@ -121,26 +121,41 @@ class TelegramSelfbotController:
     async def _request_in_chat_panel(self, event, user_id: str) -> None:
         # NewMessage(outgoing=True) is the primary sender check; verify identity
         # again so test doubles or future handler reuse cannot spoof the owner.
-        sender_id = getattr(event, "sender_id", None)
         try:
             expected_sender = int(user_id)
         except (TypeError, ValueError):
             return
-        if sender_id != expected_sender or getattr(event, "out", True) is False:
+        if getattr(event, "out", True) is False:
             return
 
-        # Initially support groups/supergroups only. Broadcast channels and
-        # private chats are intentionally excluded until their permissions are verified.
+        sender_id = getattr(event, "sender_id", None)
+        if sender_id is None:
+            # Telethon can defer sender resolution on an outgoing message event.
+            # Resolve it before deciding whether this account owns the command.
+            get_sender = getattr(event, "get_sender", None)
+            if callable(get_sender):
+                try:
+                    sender = await get_sender()
+                    sender_id = getattr(sender, "id", None)
+                except Exception:
+                    return
+        if isinstance(sender_id, bool) or sender_id != expected_sender:
+            return
+
         is_group = bool(getattr(event, "is_group", False))
-        is_channel = bool(getattr(event, "is_channel", False))
+        is_private = bool(getattr(event, "is_private", False))
         is_broadcast = bool(getattr(event, "is_broadcast", False))
-        if not is_group or is_broadcast or (is_channel and not is_group):
+        is_channel = bool(getattr(event, "is_channel", False))
+        if is_broadcast or (is_channel and not is_group):
             return
 
         chat_id = getattr(event, "chat_id", None)
         message_id = getattr(event, "id", None)
         if (
             isinstance(chat_id, bool) or not isinstance(chat_id, int)
+            or (is_group and chat_id >= 0)
+            or (is_private and chat_id != expected_sender)
+            or (not is_group and not is_private)
             or isinstance(message_id, bool) or not isinstance(message_id, int)
             or message_id <= 0
         ):

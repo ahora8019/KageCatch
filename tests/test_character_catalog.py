@@ -5,6 +5,7 @@ from kagecatch.recognition.character_catalog import (
     CharacterRecord,
     CharacterRecognitionEngine,
     RecognitionCandidate,
+    load_character_catalog,
 )
 
 
@@ -57,6 +58,7 @@ class CharacterCatalogTests(unittest.TestCase):
         ])
         self.assertEqual(result.status, "review")
         self.assertIsNone(result.character)
+        self.assertEqual(result.proposed_name, "Sakura")
 
     def test_unknown_high_confidence_candidate_is_not_misidentified(self):
         engine = CharacterRecognitionEngine(self.catalog, confidence_threshold=0.85)
@@ -109,6 +111,26 @@ class CharacterCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at most 3 candidates"):
             engine.recognize(candidates())
         self.assertEqual(consumed, [0, 1, 2, 3])
+
+
+    def test_loads_packaged_seed_catalog_for_real_recognition_wiring(self):
+        catalog = load_character_catalog()
+        self.assertGreaterEqual(len(catalog), 10)
+        naruto = catalog.resolve("Naruto")
+        self.assertIsNotNone(naruto)
+        self.assertEqual(naruto.canonical_name, "Naruto Uzumaki")
+        self.assertEqual(catalog.resolve("Gojo").canonical_name, "Satoru Gojo")
+
+    def test_catalog_loader_rejects_an_invalid_schema(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            path.write_text(json.dumps({"schema_version": 2, "characters": []}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "schema_version 1"):
+                load_character_catalog(path)
 
 
 if __name__ == "__main__":

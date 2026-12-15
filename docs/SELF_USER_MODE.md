@@ -92,7 +92,7 @@ This branch adds a fail-closed single-account profile and automated tests for it
 
 ## Telegram-native Self-User interface
 
-The Self-User control surface is entirely inside the Telegram chat. The Worker serves no Mini App or Web App route. A persistent reply-keyboard button labelled `پنل` and the `/panel` command open the KageCatch operations menu.
+The Self-User control surface is entirely inside the Telegram chat. The Worker serves no Mini App or Web App route. A persistent reply-keyboard button labelled `پنل` and the `/panel` command open the KageCatch operations menu. The connected personal account can also send `.panel` or `.پنل` from Saved Messages; the command is delivered through the signed Worker queue and the panel is sent to that same owner chat. In a group, the command keeps the panel in that group. Private destinations are accepted only when the chat ID equals the connected owner ID; commands addressed to another person's private chat are rejected. The owner must have started the Control Bot before requesting a private Saved Messages panel.
 
 The dashboard uses KageCatch's own operating vocabulary: start/stop observation, account and session management, operation status, connection recovery, and the operations center. Optional messenger, channel, and group links are shown only when their HTTPS URLs are configured; unconfigured promotional buttons are hidden.
 
@@ -115,3 +115,15 @@ Phone, OTP, and 2FA authorization remain in the Telegram chat flow backed by the
 Inline keyboard styles use Telegram Bot API 9.4's `InlineKeyboardButton.style` values `success`, `danger`, and `primary`. Telegram chooses the actual themed colors; arbitrary pink shades cannot be set on native inline keyboard buttons.
 
 The product's terminology, navigation, visual direction, and interaction rules are defined in [PRODUCT_IDENTITY.md](PRODUCT_IDENTITY.md). Reference screenshots are not copied as a product template.
+
+## Recognition catalog and safe engine smoke test
+
+The repository ships a small starter identity catalog in `kagecatch/data/character_catalog.json`. Core loads it at startup (or uses `KAGECATCH_CHARACTER_CATALOG_PATH` when an explicit file is configured). The Cloudflare Workers AI vision endpoint returns a name suggestion only; the current provider is deliberately marked as requiring human review and its output is not treated as a calibrated confidence score or an execution authorization.
+
+Run the end-to-end smoke test with:
+
+```bash
+python -m unittest tests.test_runtime_engine_smoke -v
+```
+
+This test exercises the actual spawn detector, image-recognition adapter, local identity catalog, CatchPipeline, CatchEngine, and atomic admission contract using a deterministic fake model and a dry-run target adapter. It does not send messages to Telegram or any target bot. Production Catch dispatch remains fail-closed until a verified target-specific adapter and response verifier are configured, and a target is explicitly enabled.
