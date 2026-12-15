@@ -55,22 +55,8 @@ export async function cleanupExpiredReplayNonces(
  * Once the migration is present, normal requests never touch the global DO nonce path.
  */
 export async function claimInternalNonce(env, nonce) {
-  try {
-    return await claimReplayNonce(env?.KAGECATCH_DB, nonce);
-  } catch (error) {
-    if (!env?.CONNECT_LINKS) throw error;
-    console.warn(JSON.stringify({
-      event: "replay_guard_d1_fallback",
-      error_name: typeof error?.name === "string" ? error.name.slice(0, 64) : "Error",
-    }));
-    const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-    const response = await stub.fetch("https://connect-links.internal/claim-nonce", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ nonce, expiresAt: Date.now() + NONCE_TTL_MS }),
-    });
-    if (response.status === 409) return false;
-    if (!response.ok) throw new Error("replay_guard_unavailable");
-    return true;
-  }
+  // D1 is the single source of truth. If it is unavailable, fail closed:
+  // falling back to an independent nonce store could admit a replay whose
+  // original claim exists only in D1.
+  return claimReplayNonce(env?.KAGECATCH_DB, nonce);
 }
