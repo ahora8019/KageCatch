@@ -310,10 +310,20 @@ test("engine enable callback sends an authenticated Core state change and refres
   env.CORE_API_URL = "https://core.example";
   env.CORE_API_SECRET = "core-test-secret-0123456789abcdef";
   env.CORE_API_DEBUG = true;
-  let captured;
+  env.SELF_USER_CATCH_ENABLE_APPROVED = "true";
+  const captured = [];
   env.CORE_API_FETCH = async (url, init) => {
-    captured = { url, init };
-    return new Response(JSON.stringify({ telegram_user_id: 12345, enabled: true, execution_ready: false }), {
+    captured.push({ url, init });
+    const path = new URL(url).pathname;
+    const data = path === "/v1/catch/engine"
+      ? {
+          mode: "review_only", engine_enabled: false, detector_configured: true,
+          review_ready: true, admission_configured: false, enabled_targets: [],
+          character_catalog_size: 14, character_model_configured: true,
+          response_verifier_configured: false, dispatch_ready: false,
+        }
+      : { telegram_user_id: 12345, enabled: true, mode: "review_only", execution_ready: false, review_ready: true };
+    return new Response(JSON.stringify(data), {
       status: 200, headers: { "content-type": "application/json" },
     });
   };
@@ -328,14 +338,47 @@ test("engine enable callback sends an authenticated Core state change and refres
   }, env, async (_env, method, payload) => calls.push({ method, payload }));
   const edit = calls.find((call) => call.method === "editMessageText");
   assert.equal(env.CORE_API_DEBUG_ERROR, undefined);
-  assert.equal(captured.url, "https://core.example/v1/accounts/12345/catch");
-  assert.equal(captured.init.method, "PUT");
-  assert.deepEqual(JSON.parse(captured.init.body), { enabled: true });
-  const signedHeaders = new Headers(captured.init.headers);
+  const putRequest = captured.find((item) => item.init.method === "PUT");
+  const engineRequest = captured.find((item) => new URL(item.url).pathname === "/v1/catch/engine");
+  assert.equal(putRequest.url, "https://core.example/v1/accounts/12345/catch");
+  assert.deepEqual(JSON.parse(putRequest.init.body), { enabled: true });
+  assert.ok(engineRequest);
+  const signedHeaders = new Headers(putRequest.init.headers);
   assert.match(signedHeaders.get("X-KageCatch-Signature"), /^[a-f0-9]{64}$/);
   assert.match(signedHeaders.get("X-KageCatch-Nonce"), /^[a-f0-9]{32}$/);
-  assert.match(edit.payload.text, /حالت: 🟢 روشن/);
+  assert.match(edit.payload.text, /حالت موتور: review_only/);
+  assert.match(edit.payload.text, /کاتالوگ/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
+});
+
+
+test("engine enable callback refuses the opt-in until the explicit safety gate is set", async () => {
+  const env = envWithDb();
+  let coreCalls = 0;
+  env.CORE_API_URL = "https://core.example";
+  env.CORE_API_SECRET = "core-test-secret-0123456789abcdef";
+  env.CORE_API_FETCH = async () => {
+    coreCalls += 1;
+    return Response.json({ enabled: true });
+  };
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 987 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  Object.assign(env.db.rows.get(requestId), { status: "completed", panel_message_id: 444 });
+  const calls = [];
+  await handlePanelCallback({
+    id: "cb-engine-on-locked",
+    from: { id: 12345 },
+    message: { chat: { id: -100123456, type: "supergroup" }, message_id: 444 },
+    data: "kp:" + requestId + ":engine_on",
+  }, env, async (_env, method, payload) => calls.push({ method, payload }));
+
+  assert.equal(coreCalls, 0);
+  assert.equal(calls.filter((call) => call.method === "answerCallbackQuery")[0].payload.show_alert, true);
+  assert.match(calls[0].payload.text, /قفل است/);
+  assert.equal(calls.some((call) => call.method === "editMessageText"), false);
 });
 
 
