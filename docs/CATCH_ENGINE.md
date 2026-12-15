@@ -12,14 +12,14 @@
 
 All built-in targets remain registered but disabled. No production target command is approved for dispatch until its exact command grammar, account authorization, target response verifier, and controlled end-to-end test are complete.
 
-## Runtime status endpoint\n\nThe authenticated `GET /v1/catch/engine` endpoint reports the current engine mode, detector/review pipeline configuration, atomic admission presence, recognition worker state, target-listener registration, and the dispatch readiness gate. It never enables dispatch. The Telegram Catch Engine and Targets submenus consume this endpoint rather than hardcoding readiness claims. A `review_only` mode means detections can be routed for human review; it does not mean target commands can be sent.\n\nThe default Core composition now reads the actual per-user Catch opt-in from the Self-User controller. The opt-in is only one gate; it cannot override the disabled production target registry, missing target-specific adapter, absent response verification, missing character identity, or missing admission store.\n\n## Catch orchestration
+## Runtime status endpoint\n\nThe authenticated `GET /v1/catch/engine` endpoint reports the current engine mode, detector/review pipeline configuration, atomic admission presence, known-character catalog size, explicit target-response-verifier approval, recognition worker state, target-listener registration, and the dispatch readiness gate. It never enables dispatch. Dispatch readiness requires a non-empty trusted identity catalog and an adapter factory marked `response_verifier_configured = True`, in addition to the engine opt-in, atomic admission, enabled target, detector, and available adapter factory. The Telegram Catch Engine and Targets submenus consume this endpoint rather than hardcoding readiness claims. A `review_only` mode means detections can be routed for human review; it does not mean target commands can be sent.\n\nThe default Core composition now reads the actual per-user Catch opt-in from the Self-User controller. The opt-in is only one gate; it cannot override the disabled production target registry, missing target-specific adapter, absent response verification, missing character identity, or missing admission store.\n\n## Catch orchestration
 
 1. A source adapter supplies a normalized spawn event and ranked candidates.
 2. The engine rejects adapter/source mismatches and invalid candidates.
 3. Candidates below the configured confidence threshold are sent to review.
 4. An atomic per-user/source rolling quota and deduplication reservation is acquired.
 5. The source adapter sends the command only after admission succeeds.
-6. Only a valid receipt and a confirmed target-bot response may produce a verified result.
+6. A target-specific response verifier is mandatory before the Telethon adapter can even be constructed with dispatch enabled. `send_catch` checks it again immediately before calling Telegram, so a verifier removed after construction also blocks the send. Only a valid receipt and a literal `True` from the target-specific response verifier may produce a verified result.
 
 The engine consumes normalized candidate names and confidence scores. Anime-scene similarity is never treated as character confidence.
 

@@ -45,18 +45,22 @@ class TelethonCatchAdapter:
             raise ValueError("unsupported catch source")
         if not target.enabled:
             raise RuntimeError("catch source is disabled pending explicit command approval")
+        if dispatch_enabled and not callable(response_verifier):
+            raise ValueError("a target-specific response verifier is required before enabling dispatch")
         self.client = client
         self.source = source
         self.media_kind = target.media_kind
         self.target_username = target.username
         self.response_verifier = response_verifier
-        # Live Telegram commands require a deliberate opt-in at composition time.
+        # Live Telegram commands require both an explicit opt-in and a verifier.
         self.dispatch_enabled = bool(dispatch_enabled)
         self._sent: OrderedDict[str, SentCatch] = OrderedDict()
 
     async def send_catch(self, spawn: Spawn, character_name: str) -> CatchReceipt:
         if not self.dispatch_enabled:
             raise RuntimeError("live catch dispatch is disabled")
+        if not callable(self.response_verifier):
+            raise RuntimeError("target-specific response verification is required before sending")
         if spawn.source != self.source or spawn.media_kind != self.media_kind:
             raise ValueError("spawn does not match this catcher")
         command = build_catch_command(self.source, character_name)
