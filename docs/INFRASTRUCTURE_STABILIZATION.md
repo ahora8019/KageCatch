@@ -21,6 +21,12 @@
 6. **Configure Render's HTTP health-check path as /readyz.** /healthz remains liveness-only. The existing Render service settings were not changed by the repository update, so the path must be set on the service settings page after confirming /readyz returns 200.
 7. **Verify signed internal calls, duplicate nonce rejection, panel queue idempotency, job-queue claims, session store operations, and manual-review operations.** Do not treat an HTTP 200 from /healthz as evidence that the full runtime is ready.
 
+## Observability and secret handling
+
+- Keep Worker Console logs and sampled traces, but set `observability.logs.invocation_logs = false`. Invocation logs contain request-header values, including the internal HMAC signature and replay nonce headers; these are not required for application-level troubleshooting.
+- Keep `redact_query_string = true` and use bounded sampling. Never add authorization headers, signatures, OTPs, 2FA values, session strings, or bot tokens to application log messages.
+- The Cloudflare live setting is managed separately from Wrangler deployment metadata. Keep `wrangler.toml` aligned so the next code deployment does not re-enable invocation logs.
+
 ## Production prerequisites
 
 Production must be isolated, not relabeled Preview:
