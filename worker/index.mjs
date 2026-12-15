@@ -264,6 +264,103 @@ export function buildSelfUserReplyKeyboard() {
 
 const BACK_MENU = { inline_keyboard: [[{ text: "⬅️ منوی اصلی", callback_data: "menu:main" }]] };
 
+export function formatSelfUserReviewItem(item, position = 1, total = 1) {
+  const candidates = Array.isArray(item?.candidates) ? item.candidates : [];
+  const anime = typeof item?.anime_name === "string" ? item.anime_name.slice(0, 300) : "نامشخص";
+  const safeCandidates = candidates.filter((name) => typeof name === "string").slice(0, 30);
+  return [
+    "◈ KAGECATCH / صف بازبینی",
+    "━━━━━━━━━━━━━━━━━━",
+    "مورد " + position + " از " + total,
+    "شناسه رویداد: " + String(item?.spawn_id ?? "—"),
+    "عنوان انیمه: " + anime,
+    "",
+    "پیشنهادهای تشخیص:",
+    ...safeCandidates.map((name, index) => (index + 1) + ". " + name.slice(0, 100)),
+    "",
+    "تأیید این مورد فقط تصمیم بازبینی را ثبت می‌کند؛ هیچ فرمان Catch ارسال نمی‌شود.",
+  ].join("\n").slice(0, 3900);
+}
+
+export function buildSelfUserReviewKeyboard(item) {
+  const reviewId = item?.review_id;
+  const candidates = Array.isArray(item?.candidates) ? item.candidates : [];
+  if (typeof reviewId !== "string" || !/^[a-f0-9]{32}$/.test(reviewId)
+    || candidates.length < 1 || candidates.length > 30
+    || candidates.some((name) => typeof name !== "string" || !name.trim() || name.length > 100)) {
+    throw new TypeError("invalid review item");
+  }
+  const rows = [];
+  for (let index = 0; index < candidates.length; index += 2) {
+    rows.push(candidates.slice(index, index + 2).map((name, offset) => ({
+      text: name.slice(0, 48),
+      callback_data: "self:review:approve:" + reviewId + ":" + (index + offset),
+      style: "primary",
+    })));
+  }
+  rows.push([{ text: "رد این پیشنهاد", callback_data: "self:review:reject:" + reviewId, style: "danger" }]);
+  rows.push([
+    { text: "بروزرسانی صف", callback_data: "self:category:review" },
+    { text: "مرکز عملیات", callback_data: "menu:main" },
+  ]);
+  if (rows.flat().some((button) => new TextEncoder().encode(button.callback_data).byteLength > 64)) {
+    throw new RangeError("review callback data exceeds Telegram's limit");
+  }
+  return { inline_keyboard: rows };
+}
+
+export async function listSelfUserPendingReviews(db, userId) {
+  if (!db || typeof userId !== "string" || !/^[1-9][0-9]{0,15}$/.test(userId)) {
+    throw new TypeError("valid review owner and database are required");
+  }
+  const now = new Date().toISOString();
+  await db.prepare(
+    "UPDATE manual_review_items SET status = 'expired' WHERE user_id = ? AND status = 'pending' AND expires_at <= ?"
+  ).bind(userId, now).run();
+  const result = await db.prepare(
+    "SELECT review_id, user_id, spawn_id, anime_name, candidates_json, created_at, expires_at, status, selected_character FROM manual_review_items WHERE user_id = ? AND status = 'pending' ORDER BY created_at, review_id LIMIT 100"
+  ).bind(userId).all();
+  return (result?.results || []).map((row) => reviewRowToItem(row));
+}
+
+export async function resolveSelfUserReview(db, userId, reviewId, action, candidateIndex = null) {
+  if (!db || typeof userId !== "string" || !/^[1-9][0-9]{0,15}$/.test(userId)
+    || typeof reviewId !== "string" || !/^[a-f0-9]{32}$/.test(reviewId)
+    || !["approve", "reject"].includes(action)) {
+    throw new TypeError("invalid review resolution request");
+  }
+  const row = await db.prepare(
+    "SELECT review_id, user_id, spawn_id, anime_name, candidates_json, created_at, expires_at, status, selected_character FROM manual_review_items WHERE review_id = ? AND user_id = ?"
+  ).bind(reviewId, userId).first();
+  if (!row) throw new Error("review_item_not_found");
+  if (row.status !== "pending") throw new Error("review_item_already_resolved");
+  const candidates = JSON.parse(row.candidates_json);
+  if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 30
+    || candidates.some((name) => typeof name !== "string" || !name.trim() || name.length > 100)) {
+    throw new Error("invalid_stored_review_candidates");
+  }
+  const now = new Date().toISOString();
+  if (!Number.isFinite(Date.parse(row.expires_at)) || Date.parse(row.expires_at) <= Date.parse(now)) {
+    await db.prepare(
+      "UPDATE manual_review_items SET status = 'expired' WHERE review_id = ? AND user_id = ? AND status = 'pending'"
+    ).bind(reviewId, userId).run();
+    return { status: "expired", selected_character: null };
+  }
+  let selected = null;
+  if (action === "approve") {
+    if (!Number.isSafeInteger(candidateIndex) || candidateIndex < 0 || candidateIndex >= candidates.length) {
+      throw new RangeError("candidate_index_out_of_range");
+    }
+    selected = candidates[candidateIndex];
+  }
+  const nextStatus = action === "approve" ? "approved" : "rejected";
+  const update = await db.prepare(
+    "UPDATE manual_review_items SET status = ?, selected_character = ? WHERE review_id = ? AND user_id = ? AND status = 'pending' AND expires_at > ?"
+  ).bind(nextStatus, selected, reviewId, userId, now).run();
+  if (Number(update?.meta?.changes || 0) !== 1) throw new Error("review_item_already_resolved");
+  return { status: nextStatus, selected_character: selected };
+}
+
 export function resolveCallback(data) {
   switch (data) {
     case "account:open":
@@ -1070,7 +1167,25 @@ async function handleCallback(callback, env) {
         return;
       }
       if (category === "review") {
-        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "صف بازبینی در Core موجود است؛ رابط مرور و تصمیم‌گیری مالک هنوز به پنل متصل نشده است.", show_alert: true }); } catch {}
+        try {
+          const items = await listSelfUserPendingReviews(env.KAGECATCH_DB, String(callback.from.id));
+          await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id });
+          if (!items.length) {
+            await telegramApi(env, "editMessageText", {
+              chat_id: chat.id, message_id: callback.message.message_id,
+              text: "◈ KAGECATCH / صف بازبینی\\n\\nدر حال حاضر موردی برای بررسی وجود ندارد.",
+              reply_markup: BACK_MENU,
+            });
+            return;
+          }
+          await telegramApi(env, "editMessageText", {
+            chat_id: chat.id, message_id: callback.message.message_id,
+            text: formatSelfUserReviewItem(items[0], 1, items.length),
+            reply_markup: buildSelfUserReviewKeyboard(items[0]),
+          });
+        } catch {
+          try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "دریافت صف بازبینی ممکن نشد؛ وضعیت ذخیره‌سازی را بررسی کن.", show_alert: true }); } catch {}
+        }
         return;
       }
       if (category === "health") {
@@ -1098,6 +1213,46 @@ async function handleCallback(callback, env) {
         chat_id: chat.id, message_id: callback.message.message_id,
         text: page.text, reply_markup: page.keyboard,
       });
+      return;
+    } else if (typeof callback.data === "string" && callback.data.startsWith("self:review:")) {
+      const approve = callback.data.match(/^self:review:approve:([a-f0-9]{32}):(\\d{1,2})$/);
+      const reject = callback.data.match(/^self:review:reject:([a-f0-9]{32})$/);
+      if (!approve && !reject) {
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "درخواست بازبینی معتبر نیست.", show_alert: true }); } catch {}
+        return;
+      }
+      try {
+        const result = await resolveSelfUserReview(
+          env.KAGECATCH_DB,
+          String(callback.from.id),
+          approve ? approve[1] : reject[1],
+          approve ? "approve" : "reject",
+          approve ? Number(approve[2]) : null,
+        );
+        try {
+          await telegramApi(env, "answerCallbackQuery", {
+            callback_query_id: callback.id,
+            text: result.status === "approved" ? "پیشنهاد تأیید شد؛ فرمانی اجرا نشد." : result.status === "rejected" ? "پیشنهاد رد شد." : "این مورد منقضی شده است.",
+            show_alert: false,
+          });
+        } catch {}
+        const items = await listSelfUserPendingReviews(env.KAGECATCH_DB, String(callback.from.id));
+        if (!items.length) {
+          await telegramApi(env, "editMessageText", {
+            chat_id: chat.id, message_id: callback.message.message_id,
+            text: "◈ KAGECATCH / صف بازبینی\\n\\nهمهٔ موارد فعلی بررسی شدند.",
+            reply_markup: BACK_MENU,
+          });
+        } else {
+          await telegramApi(env, "editMessageText", {
+            chat_id: chat.id, message_id: callback.message.message_id,
+            text: formatSelfUserReviewItem(items[0], 1, items.length),
+            reply_markup: buildSelfUserReviewKeyboard(items[0]),
+          });
+        }
+      } catch {
+        try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "این مورد قبلاً بررسی شده، منقضی شده یا در دسترس نیست.", show_alert: true }); } catch {}
+      }
       return;
     } else if (["self:help", "self:language", "self:close"].includes(callback.data)) {
       const messages = { "self:help": "برای بازگشت به منو، دکمهٔ پنل یا /panel را بفرست.", "self:language": "فعلاً زبان فارسی فعال است.", "self:close": "برای بستن منو از دکمهٔ بستن استفاده کن." };
