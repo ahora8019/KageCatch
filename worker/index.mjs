@@ -1215,7 +1215,7 @@ async function handleCallback(callback, env) {
       });
       return;
     } else if (typeof callback.data === "string" && callback.data.startsWith("self:review:")) {
-      const approve = callback.data.match(/^self:review:approve:([a-f0-9]{32}):(\\d{1,2})$/);
+      const approve = callback.data.match(/^self:review:approve:([a-f0-9]{32}):(\d{1,2})$/);
       const reject = callback.data.match(/^self:review:reject:([a-f0-9]{32})$/);
       if (!approve && !reject) {
         try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "درخواست بازبینی معتبر نیست.", show_alert: true }); } catch {}
