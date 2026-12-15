@@ -522,12 +522,12 @@ test("settings callback is concise and keeps help reachable", () => {
   assert.ok(settings.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "help:open"));
 });
 
-test("/start opens the compact native role menu directly", () => {
+test("/start opens the grouped native role menu directly", () => {
   const start = commandReply("/start");
   const callbacks = start.reply_markup.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
   assert.ok(callbacks.includes("catch:open"));
   assert.ok(callbacks.includes("account:open"));
-  assert.equal(start.reply_markup.inline_keyboard.length, 2);
+  assert.equal(start.reply_markup.inline_keyboard.length, 3);
 });
 
 
@@ -889,7 +889,7 @@ test("a valid Telegram invite deep link on /start creates a member record", asyn
   assert.match(calls[0].text, /هستهٔ کنترل: آنلاین/);
   assert.match(calls[0].text, /هستهٔ پایتون: نامشخص/);
   assert.match(calls[0].text, /نشست: نامشخص/);
-  assert.match(calls[0].text, /وضعیت شکار: غیرفعال/);
+  assert.match(calls[0].text, /وضعیت شکار: نامشخص/);
   assert.doesNotMatch(calls[0].text, /دعوتت تأیید شد|خوش اومدی/);
   assert.ok(calls[0].reply_markup.inline_keyboard.flat().some((button) => button.callback_data === "catch:open"));
   const user = await store.fetch(new Request("https://do.internal/user", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ telegramUserId: 400001 }) }));
