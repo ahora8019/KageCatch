@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildOwnerSubmenuKeyboard, formatOwnerSubmenuText, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildOwnerSubmenuKeyboard, formatOwnerSubmenuText, buildCatchEngineStatusPage, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -33,6 +33,28 @@ test("Owner submenus use one dashboard title and replace legacy home navigation"
   const formatted = formatOwnerSubmenuText("وضعیت اعضا");
   assert.ok(formatted.startsWith("🌸 KAGECATCH | مدیریت"));
   assert.ok(formatted.includes("وضعیت اعضا"));
+});
+
+test("Catch Engine status displays identity and response-verifier gates explicitly", () => {
+  const page = buildCatchEngineStatusPage({
+    mode: "review_only",
+    engine_enabled: false,
+    pipeline_configured: true,
+    detector_configured: true,
+    review_ready: true,
+    admission_configured: false,
+    adapter_factory_configured: false,
+    character_catalog_size: 0,
+    response_verifier_configured: false,
+    dispatch_ready: false,
+    enabled_targets: [],
+    recognition_worker_running: true,
+  });
+  assert.match(page.text, /حالت اجرا: بازبینی دستی/);
+  assert.match(page.text, /کاتالوگ هویت: خالی/);
+  assert.match(page.text, /تأیید پاسخ مقصد: پیکربندی نشده/);
+  assert.match(page.text, /ارسال زنده: قفل ایمنی فعال/);
+  assert.ok(page.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "catch:targets"));
 });
 
 test("account submenu keeps connection, account list, security and disconnect accessible", () => {
