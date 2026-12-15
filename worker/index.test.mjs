@@ -35,6 +35,15 @@ test("account and security callbacks disclose only current unavailable state", (
   assert.match(resolveCallback("account:disconnect").text, /حساب متصلی ثبت نشده/);
 });
 
+test("Catch status and target panels remain available and describe disabled execution", () => {
+  const status = resolveCallback("catch:open");
+  const targets = resolveCallback("catch:targets");
+  assert.match(status.text, /پیشنهاد نام با کمک AI/);
+  assert.match(status.text, /هیچ فرمانی اجرا نمی‌کند/);
+  assert.match(targets.text, /SenpaiCatcherBot/);
+  assert.match(targets.text, /هیچ‌کدام از مقصدها از این صفحه فرمان دریافت نمی‌کنند/);
+});
+
 test("unknown callback is rejected safely", () => {
   assert.equal(resolveCallback("account:unknown").alert, true);
 });
@@ -452,7 +461,7 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
       if (url.endsWith("/getMe")) {
         return new Response(JSON.stringify({ ok: true, result: { id: 1, username: "KageCatchBot", first_name: "KageCatch" } }), { status: 200 });
       }
-      assert.equal(url, "https://core.example.test/v1/health");
+      assert.equal(url, "https://core.example.test/readyz");
       return new Response(JSON.stringify({ service: "KageCatch Core", status: "degraded", execution_configured: false }), { status: 503 });
     },
   };
@@ -497,7 +506,8 @@ test("Telegram member menu exposes compact Catch and settings controls with no M
 });
 
 test("Telegram bot menus explain Catch and target bot readiness without claiming live execution", () => {
-  assert.match(resolveCallback("catch:open").text, /هنوز آمادهٔ شکار واقعی نیستیم/);
+  assert.match(resolveCallback("catch:open").text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
+  assert.match(resolveCallback("catch:open").text, /پیشنهاد مدل به معنی تشخیص قطعی نیست/);
   const bots = resolveCallback("bots:open");
   assert.match(bots.text, /HentaCatcherBot/);
   assert.match(bots.text, /Character_Catcher_Bot/);
@@ -1704,15 +1714,17 @@ test("Catch control center explains the real disabled engine state and exposes r
   const callbacks = panel.keyboard.inline_keyboard.flat().map((button) => button.callback_data);
   assert.ok(callbacks.includes("catch:engine"));
   assert.ok(callbacks.includes("catch:targets"));
-  assert.match(panel.text, /اجرای خودکار: خاموش/);
-  assert.match(panel.text, /تشخیص هویت کاراکتر: تکمیل نشده/);
+  assert.match(panel.text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
+  assert.match(panel.text, /تشخیص کاراکتر: فقط پیشنهاد نام با کمک AI/);
+  assert.match(panel.text, /کاتالوگ هویت‌های معتبر: هنوز خالی/);
 });
 
 test("Catch engine status is transparent about recognition and dispatch gates", () => {
   const status = resolveCallback("catch:engine");
-  assert.match(status.text, /سهمیه و ضدتکرار اتمیک: پیاده‌سازی شده/);
-  assert.match(status.text, /ارسال فرمان: قفل و غیرفعال/);
-  assert.match(status.text, /رسید و پاسخ مقصد: نیازمند تأیید/);
+  assert.match(status.text, /تشخیص AI: پیشنهاد نام، نیازمند بازبینی/);
+  assert.match(status.text, /کاتالوگ هویت معتبر: خالی/);
+  assert.match(status.text, /آداپتورهای مقصد: آماده\/پیکربندی نشده‌اند/);
+  assert.match(status.text, /Catch و ارسال فرمان: غیرفعال/);
   assert.equal(status.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "catch:enable"), false);
 });
 
@@ -1754,8 +1766,9 @@ test("Self-User dashboard matches the Telegram-native chat layout without Web Ap
   });
   const buttons = keyboard.inline_keyboard.flat();
   assert.equal(keyboard.inline_keyboard.length, 5);
-  assert.ok(buttons.some(button => button.callback_data === "catch:on" && button.style === "success"));
+  assert.ok(buttons.some(button => button.callback_data === "catch:open" && button.style === "primary"));
   assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
+  assert.ok(!buttons.some(button => button.callback_data === "catch:on"));
   assert.ok(buttons.every(button => !button.web_app));
   assert.ok(buttons.some(button => button.callback_data === "self:recover"));
   assert.ok(!buttons.some(button => /members|invites|broadcast|monitor/.test(button.callback_data || "")));
@@ -1841,6 +1854,17 @@ test("Self-User review keyboard stays within Telegram callback limits and does n
   assert.ok(buttons.every((button) => new TextEncoder().encode(button.callback_data || "").byteLength <= 64));
   assert.ok(buttons.every((button) => !/catch:on|catch:execute/.test(button.callback_data || "")));
   assert.match(formatSelfUserReviewItem(item), /هیچ فرمان Catch ارسال نمی‌شود/);
+  assert.match(formatSelfUserReviewItem(item, 2, 4), /مورد 2 از 4/);
+  const firstPage = buildSelfUserReviewKeyboard(item, 1, 4).inline_keyboard.flat();
+  const middlePage = buildSelfUserReviewKeyboard(item, 2, 4).inline_keyboard.flat();
+  const lastPage = buildSelfUserReviewKeyboard(item, 4, 4).inline_keyboard.flat();
+  assert.ok(!firstPage.some(button => button.callback_data === "self:review:page:0"));
+  assert.ok(firstPage.some(button => button.callback_data === "self:review:page:2"));
+  assert.ok(middlePage.some(button => button.callback_data === "self:review:page:1"));
+  assert.ok(middlePage.some(button => button.callback_data === "self:review:page:3"));
+  assert.ok(lastPage.some(button => button.callback_data === "self:review:page:3"));
+  assert.ok(!lastPage.some(button => button.callback_data === "self:review:page:5"));
+  assert.ok(lastPage.every(button => new TextEncoder().encode(button.callback_data || "").byteLength <= 64));
 });
 
 test("Self-User review listing is scoped to the owner's Telegram identity", async () => {
