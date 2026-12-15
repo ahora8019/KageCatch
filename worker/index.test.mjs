@@ -420,6 +420,7 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
             { name: "telegram_bot_chat_pacing" },
             { name: "telegram_bot_chat_circuit_breaker" },
             { name: "panel_requests" },
+            { name: "internal_request_nonces" },
           ] }) };
         }
         if (sql.includes("d1_migrations")) {
@@ -456,7 +457,7 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
   assert.equal(health.python_core, "degraded");
   assert.equal(health.last_telegram_error_at, new Date(1794572719 * 1000).toISOString());
   assert.equal(health.d1_storage, "ready");
-  assert.equal(health.d1_required_tables, 3);
+  assert.equal(health.d1_required_tables, 4);
   assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests"]);
   assert.equal(health.d1_migration_count, 5);
   assert.equal(health.d1_latest_migration, "0006_manual_review_spawn_context.sql");
@@ -534,9 +535,11 @@ async function makeSignedSessionStoreRequest(method, userId, payload, secret, no
 function createFakeD1SessionDatabase() {
   const rows = new Map();
   const challengeRows = new Map();
+  const nonceRows = new Map();
   return {
     rows,
     challengeRows,
+    nonceRows,
     prepare(sql) {
       return {
         async all() {
@@ -567,6 +570,13 @@ function createFakeD1SessionDatabase() {
               throw new Error("unexpected D1 statement");
             },
             async first() {
+              if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+                const [nonce, expiresAt, createdAt, now] = values;
+                const existing = nonceRows.get(nonce);
+                if (existing && existing.expires_at_ms > now) return null;
+                nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+                return { nonce };
+              }
               if (sql.startsWith("SELECT encrypted_session FROM telegram_sessions")) {
                 const value = rows.get(values[0]);
                 return value === undefined ? null : { encrypted_session: value };
@@ -961,8 +971,10 @@ async function makeSignedManualReviewRequest(payload, secret, nonce = crypto.ran
 
 function createFakeManualReviewDatabase() {
   const rows = new Map();
+  const nonceRows = new Map();
   return {
     rows,
+    nonceRows,
     prepare(sql) {
       return {
         bind(...values) {
@@ -1019,6 +1031,13 @@ function createFakeManualReviewDatabase() {
               throw new Error("unexpected D1 run: " + sql);
             },
             async first() {
+              if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+                const [nonce, expiresAt, createdAt, now] = values;
+                const existing = nonceRows.get(nonce);
+                if (existing && existing.expires_at_ms > now) return null;
+                nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+                return { nonce };
+              }
               if (sql.startsWith("SELECT review_id, user_id, spawn_id, anime_name, candidates_json FROM manual_review_items WHERE review_id = ?")) {
                 const row = rows.get(values[0]);
                 return row ? { ...row } : null;
@@ -1531,7 +1550,8 @@ async function makeSignedJobQueueRequest(payload, secret, nonce = crypto.randomU
 
 function createFakeJobQueueDatabase() {
   const rows = new Map();
-  return { rows, prepare(sql) { let values=[]; return { bind(...v) { values=v; return this; },
+  const nonceRows = new Map();
+  return { rows, nonceRows, prepare(sql) { let values=[]; return { bind(...v) { values=v; return this; },
     async run() {
       if (sql.startsWith("INSERT OR IGNORE INTO catch_jobs")) {
         const [job_id,job_type,payload_json,priority,max_attempts,idempotency_key,run_after,created_at,updated_at]=values;
@@ -1540,7 +1560,18 @@ function createFakeJobQueueDatabase() {
       }
       throw new Error("unexpected fake D1 run: "+sql);
     },
-    async first() { if(sql.includes("WHERE job_id=?")) return rows.get(values[0])||null; if(sql.includes("WHERE idempotency_key = ?")) return [...rows.values()].find(r=>r.idempotency_key===values[0])||null; throw new Error("unexpected fake D1 first: "+sql); },
+    async first() {
+      if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+        const [nonce, expiresAt, createdAt, now] = values;
+        const existing = nonceRows.get(nonce);
+        if (existing && existing.expires_at_ms > now) return null;
+        nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+        return { nonce };
+      }
+      if(sql.includes("WHERE job_id=?")) return rows.get(values[0])||null;
+      if(sql.includes("WHERE idempotency_key = ?")) return [...rows.values()].find(r=>r.idempotency_key===values[0])||null;
+      throw new Error("unexpected fake D1 first: "+sql);
+    },
     async all() {
       if(sql.includes("UPDATE catch_jobs SET status='running'")) {
         const [worker_id,lease_until,updated_at,now,...types]=values;
@@ -1568,7 +1599,8 @@ test("D1 durable job queue authenticates enqueue and atomically claims a fenced 
 
 function createFakeCatchAdmissionDatabase() {
   const rows = new Map();
-  return { rows, prepare(sql) { let values = []; return {
+  const nonceRows = new Map();
+  return { rows, nonceRows, prepare(sql) { let values = []; return {
     bind(...args) { values = args; return this; },
     async run() {
       if (!sql.includes("INSERT INTO catch_admission_attempts")) throw new Error("unexpected catch admission run: " + sql);
@@ -1580,6 +1612,13 @@ function createFakeCatchAdmissionDatabase() {
       return { meta: { changes: 1 } };
     },
     async first() {
+      if (sql.startsWith("INSERT INTO internal_request_nonces")) {
+        const [nonce, expiresAt, createdAt, now] = values;
+        const existing = nonceRows.get(nonce);
+        if (existing && existing.expires_at_ms > now) return null;
+        nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+        return { nonce };
+      }
       if (!sql.includes("SELECT 1 AS found FROM catch_admission_attempts")) throw new Error("unexpected catch admission first: " + sql);
       return rows.has(values[0]) ? { found: 1 } : null;
     },
