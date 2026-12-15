@@ -7,12 +7,12 @@
 | Source ID | Target bot | Media | Command | Initial state |
 |---|---|---|---|---|
 | senpai_catcher | SenpaiCatcherBot | video | /pick | Frozen |
-| henta_catcher | HentaCatcherBot | image | /catch | Configured |
-| character_catcher | Character_Catcher_Bot | image | /catch | Configured |
+| henta_catcher | HentaCatcherBot | image | /catch | Registered, disabled |
+| character_catcher | Character_Catcher_Bot | image | /catch | Registered, disabled |
 
-Senpai remains registered but disabled because it is currently unavailable.
+All built-in targets remain registered but disabled. No production target command is approved for dispatch until its exact command grammar, account authorization, target response verifier, and controlled end-to-end test are complete.
 
-## Catch orchestration
+## Runtime status endpoint\n\nThe authenticated `GET /v1/catch/engine` endpoint reports the current engine mode, detector/review pipeline configuration, atomic admission presence, recognition worker state, target-listener registration, and the dispatch readiness gate. It never enables dispatch. The Telegram Catch Engine and Targets submenus consume this endpoint rather than hardcoding readiness claims. A `review_only` mode means detections can be routed for human review; it does not mean target commands can be sent.\n\nThe default Core composition now reads the actual per-user Catch opt-in from the Self-User controller. The opt-in is only one gate; it cannot override the disabled production target registry, missing target-specific adapter, absent response verification, missing character identity, or missing admission store.\n\n## Catch orchestration
 
 1. A source adapter supplies a normalized spawn event and ranked candidates.
 2. The engine rejects adapter/source mismatches and invalid candidates.
