@@ -4,7 +4,7 @@ import { createHmac, createHash } from "node:crypto";
 import { enqueuePanelRequest, processPanelQueue, handlePanelCallback, parsePanelCallback } from "./panel_queue.mjs";
 
 class FakeD1 {
-  constructor() { this.rows = new Map(); }
+  constructor() { this.rows = new Map(); this.nonceRows = new Map(); }
   prepare(sql) {
     const db = this;
     return {
@@ -36,6 +36,13 @@ class FakeD1 {
       },
       async first() {
         const v = this.values;
+        if (sql.includes("INSERT INTO internal_request_nonces")) {
+          const [nonce, expiresAt, createdAt, now] = v;
+          const existing = db.nonceRows.get(nonce);
+          if (existing && existing.expires_at_ms > now) return null;
+          db.nonceRows.set(nonce, { nonce, expires_at_ms: expiresAt, created_at_ms: createdAt });
+          return { nonce };
+        }
         if (sql.includes("WHERE idempotency_key = ?")) return [...db.rows.values()].find((r) => r.idempotency_key === v[0]) || null;
         if (sql.includes("WHERE request_id = ?") && sql.startsWith("UPDATE")) {
           const row = db.rows.get(v[0]);
@@ -58,14 +65,8 @@ class FakeD1 {
 }
 
 function envWithDb() {
-  const nonces = new Set();
   const db = new FakeD1();
-  const stub = { async fetch(_url, init) {
-    const { nonce } = JSON.parse(init.body);
-    if (nonces.has(nonce)) return new Response("replay", { status: 409 });
-    nonces.add(nonce); return new Response("ok", { status: 200 });
-  }};
-  return { KAGECATCH_DB: db, CORE_API_SECRET: "s".repeat(40), CONNECT_LINKS: { idFromName: () => "id", get: () => stub }, db };
+  return { KAGECATCH_DB: db, CORE_API_SECRET: "s".repeat(40), db };
 }
 
 function signedRequest(env, payload, nonce = "a".repeat(32)) {
