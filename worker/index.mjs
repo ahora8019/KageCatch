@@ -216,8 +216,8 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
   const group = link(env.SELF_USER_GROUP_URL);
   const rows = [
     [
-      { text: "شروع پایش ⏻", callback_data: "catch:on", style: "success" },
-      { text: "توقف پایش ⏻", callback_data: "catch:off", style: "danger" },
+      { text: "وضعیت موتور Catch", callback_data: "catch:open", style: "primary" },
+      { text: "توقف ایمن", callback_data: "catch:off", style: "danger" },
     ],
     [{ text: "حساب و نشست ◈", callback_data: "account:open" }],
     [
@@ -284,7 +284,11 @@ export function formatSelfUserReviewItem(item, position = 1, total = 1) {
   ].join("\n").slice(0, 3900);
 }
 
-export function buildSelfUserReviewKeyboard(item) {
+export function buildSelfUserReviewKeyboard(item, position = 1, total = 1) {
+  if (!Number.isSafeInteger(position) || !Number.isSafeInteger(total)
+    || position < 1 || total < position) {
+    throw new RangeError("invalid review page");
+  }
   const reviewId = item?.review_id;
   const candidates = Array.isArray(item?.candidates) ? item.candidates : [];
   if (typeof reviewId !== "string" || !/^[a-f0-9]{32}$/.test(reviewId)
@@ -301,6 +305,10 @@ export function buildSelfUserReviewKeyboard(item) {
     })));
   }
   rows.push([{ text: "رد این پیشنهاد", callback_data: "self:review:reject:" + reviewId, style: "danger" }]);
+  const navigation = [];
+  if (position > 1) navigation.push({ text: "مورد قبلی", callback_data: "self:review:page:" + (position - 1) });
+  if (position < total) navigation.push({ text: "مورد بعدی", callback_data: "self:review:page:" + (position + 1) });
+  if (navigation.length) rows.push(navigation);
   rows.push([
     { text: "بروزرسانی صف", callback_data: "self:category:review" },
     { text: "مرکز عملیات", callback_data: "menu:main" },
@@ -383,7 +391,7 @@ export function resolveCallback(data) {
       return { text: "👤 حساب‌های متصل\n\nبرای اضافه کردن حساب، از گزینهٔ «اتصال حساب» استفاده کن.", keyboard: BACK_MENU };
     case "catch:open":
       return {
-        text: "◈ KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور شکار\n🔴 اجرای خودکار: خاموش\n🟡 تشخیص Spawn: محدود\n🟡 تشخیص هویت کاراکتر: تکمیل نشده\n🟢 سهمیه و ضدتکرار: پیاده‌سازی شده\n🟡 بازبینی انسانی: مسیر پایه موجود\n🔒 ارسال فرمان: قفل\n━━━━━━━━━━━━━━━━━━\nهنوز آمادهٔ شکار واقعی نیستیم؛ موتور Catch ساخته شده، اما تا تکمیل تشخیص کاراکتر و تأیید پاسخ مقصد، هیچ فرمانی ارسال نمی‌شود.",
+        text: "◈ KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور Catch\n🔴 اجرای Catch: غیرفعال و قفل ایمنی فعال\n🟡 تشخیص کاراکتر: فقط پیشنهاد نام با کمک AI\n🟢 بازبینی انسانی: فعال؛ تأیید دستی لازم است\n🔴 کاتالوگ هویت‌های معتبر: هنوز خالی\n🔴 آداپتور مقصدها: پیکربندی نشده\n🔒 ارسال فرمان به مقصد: غیرفعال\n━━━━━━━━━━━━━━━━━━\nپیشنهاد مدل به معنی تشخیص قطعی نیست. تأیید در صف بازبینی نیز هیچ فرمانی اجرا نمی‌کند.",
         keyboard: { inline_keyboard: [
           [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
           [{ text: "🤖 مقصدهای Catch", callback_data: "catch:targets" }, { text: "📋 فهرست بات‌ها", callback_data: "bots:open" }],
@@ -393,18 +401,9 @@ export function resolveCallback(data) {
       };
     case "catch:engine":
       return {
-        text: "🧠 KAGECATCH / ENGINE STATUS\n━━━━━━━━━━━━━━━━━━\n🟢 هسته Catch: پیاده‌سازی شده\n🟢 سهمیه و ضدتکرار اتمیک: پیاده‌سازی شده\n🟡 تشخیص و رتبه‌بندی: ناقص\n🔴 تشخیص قطعی هویت کاراکتر: آماده نیست\n🟡 صف بازبینی: مسیر پایه موجود\n🔴 رسید و پاسخ مقصد: نیازمند تأیید\n🔒 ارسال فرمان: قفل و غیرفعال\n━━━━━━━━━━━━━━━━━━\nبرای فعال‌شدن Catch واقعی باید تشخیص اختصاصی هر مقصد، مجوز کاربر، ذخیره‌سازی پایدار و تأیید پاسخ مقصد با هم تست شوند.",
+        text: "🧠 KAGECATCH / ENGINE STATUS\n━━━━━━━━━━━━━━━━━━\n🟢 کنترل و صف عملیات: پیاده‌سازی شده\n🟡 تشخیص AI: پیشنهاد نام، نیازمند بازبینی\n🔴 کاتالوگ هویت معتبر: خالی\n🔴 آداپتورهای مقصد: آماده/پیکربندی نشده‌اند\n🔒 Catch و ارسال فرمان: غیرفعال\n━━━━━━━━━━━━━━━━━━\nتا زمان تکمیل کاتالوگ، آزمون زندهٔ هر مقصد و تأیید ایمنی، اجرای Catch باز نمی‌شود.",
         keyboard: { inline_keyboard: [
           [{ text: "🤖 وضعیت مقصدها", callback_data: "catch:targets" }],
-          [{ text: "⬅️ بازگشت به Catch", callback_data: "catch:open" }],
-          ...BACK_MENU.inline_keyboard,
-        ] },
-      };
-    case "catch:targets":
-      return {
-        text: "🤖 KAGECATCH / TARGETS\n━━━━━━━━━━━━━━━━━━\n🔴 SenpaiCatcherBot · ویدیو · /pick · غیرفعال (مقصد Frozen)\n🟡 HentaCatcherBot · تصویر · /catch · آماده نیست؛ تشخیص اختصاصی متصل نشده\n🟡 Character_Catcher_Bot · تصویر · /catch · آماده نیست؛ تشخیص اختصاصی متصل نشده\n━━━━━━━━━━━━━━━━━━\nهیچ‌کدام از مقصدها از این صفحه فرمان دریافت نمی‌کنند. وضعیت مقصدها به معنی تأیید دسترسی یا موفقیت Catch نیست.",
-        keyboard: { inline_keyboard: [
-          [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
           [{ text: "⬅️ بازگشت به Catch", callback_data: "catch:open" }],
           ...BACK_MENU.inline_keyboard,
         ] },
@@ -512,7 +511,7 @@ async function health(env) {
   }
   try {
     const corePromise = env.CORE_API_URL && env.CORE_API_SECRET
-      ? coreRequest(env, "GET", "/v1/health")
+      ? coreRequest(env, "GET", "/readyz")
       : Promise.resolve({ status: 503, data: { status: "not_connected" } });
     const d1Promise = (async () => {
       try {
@@ -1175,7 +1174,7 @@ async function handleCallback(callback, env) {
           if (!items.length) {
             await telegramApi(env, "editMessageText", {
               chat_id: chat.id, message_id: callback.message.message_id,
-              text: "◈ KAGECATCH / صف بازبینی\\n\\nدر حال حاضر موردی برای بررسی وجود ندارد.",
+              text: "◈ KAGECATCH / صف بازبینی\n\nدر حال حاضر موردی برای بررسی وجود ندارد.",
               reply_markup: BACK_MENU,
             });
             return;
@@ -1183,7 +1182,7 @@ async function handleCallback(callback, env) {
           await telegramApi(env, "editMessageText", {
             chat_id: chat.id, message_id: callback.message.message_id,
             text: formatSelfUserReviewItem(items[0], 1, items.length),
-            reply_markup: buildSelfUserReviewKeyboard(items[0]),
+            reply_markup: buildSelfUserReviewKeyboard(items[0], 1, items.length),
           });
         } catch {
           try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "دریافت صف بازبینی ممکن نشد؛ وضعیت ذخیره‌سازی را بررسی کن.", show_alert: true }); } catch {}
@@ -1191,14 +1190,16 @@ async function handleCallback(callback, env) {
         return;
       }
       if (category === "health") {
-        const health = await coreRequest(env, "GET", "/v1/health");
+        const health = await coreRequest(env, "GET", "/readyz");
         const coreReady = health.status >= 200 && health.status < 300;
+        const coreDegraded = health.data?.status === "degraded";
+        const coreLabel = coreReady ? "🟢 آماده" : coreDegraded ? "🟡 پاسخ‌گو، اما آماده نیست" : "🔴 در دسترس نیست";
         const healthText = [
           "◈ KAGECATCH / سلامت هسته",
           "━━━━━━━━━━━━━━━━━━",
           "Cloudflare Worker: 🟢 دریافت و پردازش درخواست فعال",
-          "Python Core: " + (coreReady ? "🟢 پاسخ‌گو" : "🔴 در دسترس نیست"),
-          "جزئیات: " + (coreReady ? "پاسخ سلامت معتبر دریافت شد." : "اتصال یا احراز هویت Core نیازمند بررسی است."),
+          "Python Core: " + coreLabel,
+          "جزئیات: " + (coreReady ? "بررسی‌های آمادگی موفق بود." : coreDegraded ? "هسته پاسخ می‌دهد، اما حداقل یک بررسی آمادگی ناموفق است." : "اتصال یا احراز هویت Core نیازمند بررسی است."),
           "━━━━━━━━━━━━━━━━━━",
           "سلامت سرویس به معنی آماده‌بودن موتور Catch یا مجازبودن اجرای فرمان نیست.",
         ].join("\n");
@@ -1217,6 +1218,30 @@ async function handleCallback(callback, env) {
       });
       return;
     } else if (typeof callback.data === "string" && callback.data.startsWith("self:review:")) {
+      const pageRequest = callback.data.match(/^self:review:page:(\d{1,3})$/);
+      if (pageRequest) {
+        try {
+          const items = await listSelfUserPendingReviews(env.KAGECATCH_DB, String(callback.from.id));
+          await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id });
+          if (!items.length) {
+            await telegramApi(env, "editMessageText", {
+              chat_id: chat.id, message_id: callback.message.message_id,
+              text: "◈ KAGECATCH / صف بازبینی\n\nدر حال حاضر موردی برای بررسی وجود ندارد.",
+              reply_markup: BACK_MENU,
+            });
+          } else {
+            const position = Math.max(1, Math.min(Number(pageRequest[1]), items.length));
+            await telegramApi(env, "editMessageText", {
+              chat_id: chat.id, message_id: callback.message.message_id,
+              text: formatSelfUserReviewItem(items[position - 1], position, items.length),
+              reply_markup: buildSelfUserReviewKeyboard(items[position - 1], position, items.length),
+            });
+          }
+        } catch {
+          try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "بارگذاری صفحهٔ صف بازبینی ناموفق بود.", show_alert: true }); } catch {}
+        }
+        return;
+      }
       const approve = callback.data.match(/^self:review:approve:([a-f0-9]{32}):(\d{1,2})$/);
       const reject = callback.data.match(/^self:review:reject:([a-f0-9]{32})$/);
       if (!approve && !reject) {
@@ -1224,10 +1249,13 @@ async function handleCallback(callback, env) {
         return;
       }
       try {
+        const reviewId = approve ? approve[1] : reject[1];
+        const beforeItems = await listSelfUserPendingReviews(env.KAGECATCH_DB, String(callback.from.id));
+        const currentIndex = beforeItems.findIndex((item) => item.review_id === reviewId);
         const result = await resolveSelfUserReview(
           env.KAGECATCH_DB,
           String(callback.from.id),
-          approve ? approve[1] : reject[1],
+          reviewId,
           approve ? "approve" : "reject",
           approve ? Number(approve[2]) : null,
         );
@@ -1242,23 +1270,38 @@ async function handleCallback(callback, env) {
         if (!items.length) {
           await telegramApi(env, "editMessageText", {
             chat_id: chat.id, message_id: callback.message.message_id,
-            text: "◈ KAGECATCH / صف بازبینی\\n\\nهمهٔ موارد فعلی بررسی شدند.",
+            text: "◈ KAGECATCH / صف بازبینی\n\nهمهٔ موارد فعلی بررسی شدند.",
             reply_markup: BACK_MENU,
           });
         } else {
+          const position = Math.min(Math.max(currentIndex + 1, 1), items.length);
           await telegramApi(env, "editMessageText", {
             chat_id: chat.id, message_id: callback.message.message_id,
-            text: formatSelfUserReviewItem(items[0], 1, items.length),
-            reply_markup: buildSelfUserReviewKeyboard(items[0]),
+            text: formatSelfUserReviewItem(items[position - 1], position, items.length),
+            reply_markup: buildSelfUserReviewKeyboard(items[position - 1], position, items.length),
           });
         }
       } catch {
         try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "این مورد قبلاً بررسی شده، منقضی شده یا در دسترس نیست.", show_alert: true }); } catch {}
       }
       return;
-    } else if (["self:help", "self:language", "self:close"].includes(callback.data)) {
-      const messages = { "self:help": "برای بازگشت به منو، دکمهٔ پنل یا /panel را بفرست.", "self:language": "فعلاً زبان فارسی فعال است.", "self:close": "برای بستن منو از دکمهٔ بستن استفاده کن." };
-      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: messages[callback.data], show_alert: true }); } catch {}
+    } else if (callback.data === "self:help") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      await telegramApi(env, "editMessageText", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        text: "◈ KAGECATCH / راهنما\n\nبرای بازکردن منوی اصلی «پنل» یا /panel را بفرست.\nوضعیت سرویس‌ها از بخش سلامت هسته قابل بررسی است.\nپیشنهادهای AI فقط پس از بازبینی دستی ثبت می‌شوند و اجرای Catch همچنان قفل است.",
+        reply_markup: BACK_MENU,
+      });
+      return;
+    } else if (callback.data === "self:language") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "فعلاً زبان فارسی فعال است.", show_alert: true }); } catch {}
+      return;
+    } else if (callback.data === "self:close") {
+      try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "منو بسته شد." }); } catch {}
+      await telegramApi(env, "editMessageReplyMarkup", {
+        chat_id: chat.id, message_id: callback.message.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
       return;
     } else if (["self:messenger", "self:channel", "self:group"].includes(callback.data)) {
       const label = callback.data === "self:messenger" ? "پیام‌رسان اختصاصی" : callback.data === "self:channel" ? "کانال" : "گروه";
@@ -1327,7 +1370,7 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
     const userId = String(telegramUser?.id || "");
     const [account, health] = await Promise.all([
       coreRequest(env, "GET", "/v1/accounts/" + userId),
-      coreRequest(env, "GET", "/v1/health"),
+      coreRequest(env, "GET", "/readyz"),
     ]);
     const connected = account.status >= 200 && account.status < 300 && account.data?.connected === true;
     let catchState = { enabled: false, execution_ready: false };
@@ -1335,7 +1378,11 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
       const current = await coreRequest(env, "GET", "/v1/accounts/" + userId + "/catch");
       if (current.status >= 200 && current.status < 300) catchState = current.data;
     }
-    const coreStatus = health.status >= 200 && health.status < 300 ? "🟢 آنلاین" : "🔴 در دسترس نیست";
+    const coreStatus = health.status >= 200 && health.status < 300
+      ? "🟢 آماده"
+      : health.data?.status === "degraded"
+        ? "🟡 پاسخ‌گو، اما آماده نیست"
+        : "🔴 در دسترس نیست";
     const modeStatus = catchState.enabled ? "🟢 روشن" : "🔴 خاموش";
     const execution = catchState.execution_ready ? "آماده" : "قفل ایمنی فعال";
     return {
@@ -1355,9 +1402,10 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
   const displayName = String(telegramUser?.first_name || telegramUser?.username || "کاربر").trim().slice(0, 64);
   let coreStatus = "نامشخص";
   if (env.CORE_API_URL && env.CORE_API_SECRET) {
-    const health = await coreRequest(env, "GET", "/v1/health");
-    if (health.status >= 200 && health.status < 300) coreStatus = "آنلاین";
-    else if (health.status === 503 || health.status === 502) coreStatus = "در دسترس نیست";
+    const health = await coreRequest(env, "GET", "/readyz");
+    if (health.status >= 200 && health.status < 300) coreStatus = "آماده";
+    else if (health.data?.status === "degraded") coreStatus = "پاسخ‌گو، اما آماده نیست";
+    else if (health.status === 502 || health.status === 503) coreStatus = "در دسترس نیست";
   }
   return {
     text: [
@@ -1430,7 +1478,7 @@ async function handleWebhook(request, env) {
       try {
         let actor = await getTelegramUser(env, message.from.id);
         const startPayload = message.text.trim().split(/\s+/, 2)[1] || '';
-        if (String(message.from.id) === String(env.OWNER_TELEGRAM_ID || '') && /^\\d+$/.test(String(env.OWNER_TELEGRAM_ID || ''))) {
+        if (String(message.from.id) === String(env.OWNER_TELEGRAM_ID || '') && /^\d+$/.test(String(env.OWNER_TELEGRAM_ID || ''))) {
           actor = await registryRequest(env, '/register', { telegramUserId: message.from.id, ownerTelegramId: env.OWNER_TELEGRAM_ID });
         } else if (env.SELF_USER_MODE !== "true" && !actor && command === '/start' && startPayload.startsWith('inv_')) {
           try {
