@@ -339,7 +339,7 @@ class CoreApiTests(unittest.TestCase):
         path = "/v1/accounts/2001/catch"
         response = self.client.get(path, headers=signed_headers("GET", path))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"telegram_user_id": 2001, "enabled": False, "execution_ready": False})
+        self.assertEqual(response.json(), {"telegram_user_id": 2001, "enabled": False, "mode": "unavailable", "execution_ready": False, "review_ready": False})
 
     def test_owner_can_toggle_catch_mode_without_claiming_execution_is_ready(self):
         class Selfbot:
@@ -356,8 +356,64 @@ class CoreApiTests(unittest.TestCase):
         body = json.dumps({"enabled": True}).encode()
         response = self.client.put(path, content=body, headers=signed_headers("PUT", path, body))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"telegram_user_id": 2001, "enabled": True, "execution_ready": False})
+        self.assertEqual(response.json(), {"telegram_user_id": 2001, "enabled": True, "mode": "unavailable", "execution_ready": False, "review_ready": False})
         self.assertIn("2001", self.runtime._selfbot_controller.enabled)
+
+    def test_catch_engine_status_reports_fail_closed_configuration(self):
+        path = "/v1/catch/engine"
+        response = self.client.get(path, headers=signed_headers("GET", path))
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload["engine_enabled"])
+        self.assertFalse(payload["admission_configured"])
+        self.assertFalse(payload["dispatch_ready"])
+        self.assertEqual(payload["mode"], "unavailable")
+        self.assertEqual({target["source"] for target in payload["targets"]}, {
+            "senpai_catcher", "henta_catcher", "character_catcher"
+        })
+        self.assertTrue(all(target["enabled"] is False for target in payload["targets"]))
+
+    def test_default_catch_pipeline_reads_the_real_per_user_opt_in(self):
+        class Selfbot:
+            def __init__(self):
+                self.enabled = set()
+            def is_enabled(self, user_id):
+                return user_id in self.enabled
+            def set_enabled(self, user_id, enabled):
+                if enabled: self.enabled.add(user_id)
+                else: self.enabled.discard(user_id)
+                return enabled
+
+        class RuntimeWithSelfbot(FakeRuntime):
+            def __init__(self):
+                super().__init__()
+                self._selfbot_controller = Selfbot()
+
+        class Detector:
+            async def detect(self, event):
+                return None
+
+        class ReviewPipeline:
+            async def process_spawn(self, *, spawn, user_id, event):
+                return {"status": "review_queued"}
+
+        runtime = RuntimeWithSelfbot()
+        app = create_app(
+            core_secret=SECRET,
+            runtime=runtime,
+            session_manager=self.sessions,
+            auth_flow=self.auth_flow,
+            spawn_detector=Detector(),
+            review_pipeline=ReviewPipeline(),
+        )
+        with TestClient(app):
+            pipeline = app.state.catch_pipeline
+            self.assertIsNotNone(pipeline)
+            self.assertFalse(pipeline.catch_is_enabled("2001"))
+            runtime._selfbot_controller.set_enabled("2001", True)
+            self.assertTrue(pipeline.catch_is_enabled("2001"))
+            runtime._selfbot_controller.set_enabled("2001", False)
+            self.assertFalse(pipeline.catch_is_enabled("2001"))
 
     def test_catch_toggle_requires_a_connected_account_and_valid_boolean(self):
         self.runtime.clients.clear()
