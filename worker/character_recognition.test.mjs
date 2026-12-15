@@ -134,14 +134,14 @@ test("internal character recognition rejects unsupported media and malformed bas
     AI: { async run() { throw new Error("must not infer invalid input"); } },
   };
   const unsupported = await worker.fetch(
-    signedRequest({ image_base64: "aGVsbG8gd29ybGQ=", media_type: "image/gif" }),
+    signedRequest({ image_base64: "aGVsbG8gd29ybGQ=", media_type: "image/gif" }, "unsupported-media-nonce-00000001"),
     env,
     {},
   );
   assert.equal(unsupported.status, 400);
 
   const malformed = await worker.fetch(
-    signedRequest({ image_base64: "not base64", media_type: "image/jpeg" }),
+    signedRequest({ image_base64: "not base64", media_type: "image/jpeg" }, "malformed-base64-nonce-000001"),
     env,
     {},
   );
