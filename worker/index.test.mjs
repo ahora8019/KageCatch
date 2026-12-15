@@ -11,6 +11,9 @@ test("main menu groups the member controls into three logical rows", () => {
   const callbacks = menu.inline_keyboard.flat().map((button) => button.callback_data).filter(Boolean);
   assert.equal(menu.inline_keyboard.length, 3);
   assert.deepEqual(callbacks, ["catch:open", "account:open", "bots:open", "stats:open", "settings:open", "help:open"]);
+  assert.equal(menu.inline_keyboard[0][0].text, "🎯 موتور شکار");
+  assert.equal(menu.inline_keyboard[1][0].text, "🤖 بات‌های مقصد");
+  assert.equal(menu.inline_keyboard[2][1].callback_data, "help:open");
   assert.equal(menu.inline_keyboard.flat().some((button) => button.url), false);
 });
 
