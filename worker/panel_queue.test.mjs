@@ -119,9 +119,9 @@ test("scheduler claims a queued request once and stores the delivered panel mess
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "sendMessage");
   assert.equal(calls[0].payload.chat_id, -100123456);
-  assert.match(calls[0].payload.text, /🌸 ━━━ KAGECATCH ━━━/);
-  assert.match(calls[0].payload.text, /پنل کنترل \/ CONTROL CENTER/);
-  assert.equal(calls[0].payload.reply_markup.inline_keyboard.length, 2);
+  assert.match(calls[0].payload.text, /KageCatch \\| پنل سلف/);
+  assert.match(calls[0].payload.text, /Python Core: در دسترس نیست/);
+  assert.equal(calls[0].payload.reply_markup.inline_keyboard.length, 3);
   assert.ok(calls[0].payload.reply_markup.inline_keyboard.flat().some((button) => button.callback_data.endsWith(":close")));
   assert.equal(env.db.rows.get(requestId).status, "completed");
   assert.equal(env.db.rows.get(requestId).panel_message_id, 444);
@@ -148,11 +148,12 @@ test("panel callback is bound to owner, exact group and exact message", async ()
   assert.match(calls[0].payload.text, /دسترسی/);
   calls.length = 0;
   assert.equal(await handlePanelCallback(callback(12345, -100123456, 444), env, telegram), true);
-  assert.match(calls.at(-1).payload.text, /اجرا: ⚪ آماده نیست/);
+  assert.match(calls.at(-1).payload.text, /ارسال زنده: قفل ایمنی فعال/);
 });
 
 test("panel callback payload is short, strict and rejects modified data", () => {
   assert.deepEqual(parsePanelCallback("kp:" + "a".repeat(32) + ":close"), { requestId: "a".repeat(32), action: "close" });
+  assert.deepEqual(parsePanelCallback("kp:" + "a".repeat(32) + ":recognition"), { requestId: "a".repeat(32), action: "recognition" });
   assert.equal(parsePanelCallback("kp:" + "a".repeat(32) + ":owner"), null);
   assert.ok(Buffer.byteLength("kp:" + "a".repeat(32) + ":settings") <= 64);
 });
@@ -335,4 +336,93 @@ test("engine enable callback sends an authenticated Core state change and refres
   assert.match(signedHeaders.get("X-KageCatch-Nonce"), /^[a-f0-9]{32}$/);
   assert.match(edit.payload.text, /حالت: 🟢 روشن/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_off");
+});
+
+
+test("private Saved Messages panel requests are accepted only for their owner", async () => {
+  const env = envWithDb();
+  const privateRequest = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: 12345, source_message_id: 111 }),
+    env,
+  );
+  assert.equal(privateRequest.status, 202);
+  const payload = await privateRequest.json();
+  assert.equal(payload.accepted, true);
+
+  const sent = [];
+  const processed = await processPanelQueue(env, async (method, body) => {
+    sent.push({ method, body });
+    return { message_id: 900 };
+  });
+  assert.deepEqual(processed, { processed: 1 });
+  assert.equal(sent[0].body.chat_id, 12345);
+  assert.equal(env.db.rows.get(payload.request_id).status, "completed");
+
+  const otherUser = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: 54321, source_message_id: 112 }, "c".repeat(32)),
+    env,
+  );
+  assert.equal(otherUser.status, 400);
+});
+
+test("Core GET callback requests omit the request body", async () => {
+  const env = envWithDb();
+  let fetchArgs;
+  env.CORE_API_URL = "https://core.example";
+  env.CORE_API_FETCH = async (url, init) => {
+    fetchArgs = { url, init };
+    return Response.json({
+      telegram_user_id: 12345,
+      enabled: false,
+      mode: "review_only",
+      execution_ready: false,
+      review_ready: true,
+    });
+  };
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 987 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  Object.assign(env.db.rows.get(requestId), { status: "completed", panel_message_id: 444 });
+  const calls = [];
+  await handlePanelCallback({
+    id: "cb-get",
+    from: { id: 12345 },
+    message: { chat: { id: -100123456, type: "supergroup" }, message_id: 444 },
+    data: "kp:" + requestId + ":engine",
+  }, env, async (_env, method, payload) => calls.push({ method, payload }));
+
+  assert.equal(fetchArgs.init.method, "GET");
+  assert.equal(Object.hasOwn(fetchArgs.init, "body"), false);
+  assert.match(calls.at(-1).payload.text, /ارسال زنده: قفل ایمنی فعال/);
+});
+
+test("recognition callback displays the live model and catalog gates", async () => {
+  const env = envWithDb();
+  env.CORE_API_URL = "https://core.example";
+  env.CORE_API_FETCH = async () => Response.json({
+    character_model_configured: true,
+    character_catalog_size: 14,
+    detector_configured: true,
+    review_ready: true,
+    recognition_worker_running: true,
+  });
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 987 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  Object.assign(env.db.rows.get(requestId), { status: "completed", panel_message_id: 444 });
+  const calls = [];
+  await handlePanelCallback({
+    id: "cb-recognition",
+    from: { id: 12345 },
+    message: { chat: { id: -100123456, type: "supergroup" }, message_id: 444 },
+    data: "kp:" + requestId + ":recognition",
+  }, env, async (_env, method, payload) => calls.push({ method, payload }));
+
+  assert.match(calls.at(-1).payload.text, /مدل بینایی Worker: متصل/);
+  assert.match(calls.at(-1).payload.text, /کاتالوگ: 14 هویت/);
+  assert.match(calls.at(-1).payload.text, /تأیید انسانی/);
 });
