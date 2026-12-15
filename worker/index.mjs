@@ -1725,7 +1725,7 @@ function jobRowToItem(r) {
 async function internalJobQueue(request,env) {
   if(request.method!=="POST") return json({error:"method_not_allowed"},405);
   if(!(request.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) return json({error:"unsupported_media_type"},415);
-  if(!env.CORE_API_SECRET||String(env.CORE_API_SECRET).length<32||!env.KAGECATCH_DB||!env.CONNECT_LINKS) return json({error:"storage_not_configured"},503);
+  if(!env.CORE_API_SECRET||String(env.CORE_API_SECRET).length<32||!env.KAGECATCH_DB) return json({error:"storage_not_configured"},503);
   const body=new Uint8Array(await request.arrayBuffer()); if(body.byteLength>65536)return json({error:"request_too_large"},413);
   const ts=request.headers.get("X-KageCatch-Timestamp")||"", nonce=request.headers.get("X-KageCatch-Nonce")||"", sig=request.headers.get("X-KageCatch-Signature")||"";
   if(!/^\d{10,12}$/.test(ts)||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce)||!/^[a-f0-9]{64}$/.test(sig)||Math.abs(Date.now()/1000-Number(ts))>60)return json({error:"invalid_auth_headers"},401);
@@ -1889,14 +1889,10 @@ async function internalAuthChallengeStore(request, env) {
   let difference = expected.length ^ supplied.length;
   for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
   if (difference !== 0) return json({ error: "invalid_signature" }, 401);
-  const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
-  const claim = await stub.fetch("https://connect-links.internal/claim-nonce", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nonce, expiresAt: Date.now() + 120000 }),
-  });
-  if (claim.status === 409) return json({ error: "request_replayed" }, 409);
-  if (!claim.ok) return json({ error: "replay_guard_unavailable" }, 503);
+  let nonceClaimed;
+  try { nonceClaimed = await claimInternalNonce(env, nonce); }
+  catch { return json({ error: "replay_guard_unavailable" }, 503); }
+  if (!nonceClaimed) return json({ error: "request_replayed" }, 409);
   let payload = null;
   if (rawBody.byteLength) {
     try { payload = JSON.parse(new TextDecoder().decode(rawBody)); }
