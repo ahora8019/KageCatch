@@ -1,5 +1,6 @@
 import { enqueuePanelRequestAndDispatch, processPanelQueue, handlePanelCallback } from "./panel_queue.mjs";
 import { claimInternalNonce, cleanupExpiredReplayNonces } from "./replay_nonce.mjs";
+import { handleCharacterRecognition } from "./character_recognition.mjs";
 import { buildLoginCodeKeyboard, maskLoginCode, parseLoginCodeCallback, validatePhoneNumber } from "./telegram_login_ui.mjs";
 import { TelegramApiError, waitForTelegramSendPermit, waitForTelegramChatPermit, recordTelegramApiFailure, assertTelegramChatCircuitClosed, recordTelegramChatApiFailure, recordTelegramChatApiSuccess, getTelegramSafetySnapshot, recoverTelegramGlobalPause, recoverTelegramChatCircuit, isTelegramMutatingMethod, isValidTelegramMethod } from "./telegram_safety.mjs";
 const WEBHOOK_PATH = "/webhook";
@@ -1955,6 +1956,7 @@ export default {
     }
     if (url.pathname === "/internal/manual-review") return internalManualReviewStore(request, env);
     if (url.pathname === "/internal/job-queue") return internalJobQueue(request, env);
+    if (url.pathname === "/internal/character-recognition") return handleCharacterRecognition(request, env);
     if (url.pathname.startsWith("/internal/session-store/")) return internalSessionStore(request, env);
     if (url.pathname.startsWith("/internal/auth-challenge/")) return internalAuthChallengeStore(request, env);
     if (url.pathname === WEBHOOK_PATH) return handleWebhook(request, env);

@@ -112,15 +112,40 @@ def _configuration_presence(
         "session_encryption_key_configured": bool(os.getenv("KAGECATCH_FERNET_KEY")),
         "session_store_url_configured": bool(os.getenv("KAGECATCH_SESSION_STORE_URL")),
         "telethon_available": importlib.util.find_spec("telethon") is not None,
+        "character_vision_worker_configured": bool(
+            (os.getenv("KAGECATCH_CHARACTER_RECOGNITION_URL")
+             or os.getenv("KAGECATCH_PANEL_QUEUE_URL")
+             or os.getenv("KAGECATCH_SESSION_STORE_URL"))
+            and secret
+        ),
     }
 
 
 
-def _configured_spawn_recognition():
-    """Build the inbound-only Senpai spawn detector and conservative resolver."""
+def _configured_spawn_recognition(*, core_secret: str | None = None):
+    """Build inbound spawn detection and optional review-only visual suggestions."""
     from .character_resolver import CharacterResolver
     from .spawn_detector import SpawnDetector
     from .targets.senpai_catcher import SenpaiCatcherAdapter
+
+    secret = core_secret if core_secret is not None else os.getenv("KAGECATCH_CORE_SECRET", "")
+    worker_url = (
+        os.getenv("KAGECATCH_CHARACTER_RECOGNITION_URL", "").strip()
+        or os.getenv("KAGECATCH_PANEL_QUEUE_URL", "").strip()
+        or os.getenv("KAGECATCH_SESSION_STORE_URL", "").strip()
+    )
+    character_recognizer = None
+    if worker_url and secret:
+        from .recognition.character_catalog import CharacterCatalog, CharacterRecognitionEngine
+        from .recognition.model_adapter import CharacterModelAdapter
+        from .recognition.worker_ai import WorkerBoundCharacterVisionModel
+
+        vision_model = WorkerBoundCharacterVisionModel(worker_url, secret, timeout=12.0)
+        character_recognizer = CharacterModelAdapter(
+            CharacterRecognitionEngine(CharacterCatalog()),
+            vision_model,
+            timeout_seconds=13.0,
+        )
 
     sender_id_raw = os.getenv("KAGECATCH_SENPAI_BOT_ID", "").strip()
     if sender_id_raw:
@@ -130,19 +155,23 @@ def _configured_spawn_recognition():
             raise ValueError("KAGECATCH_SENPAI_BOT_ID must be a positive integer") from exc
         if sender_id <= 0:
             raise ValueError("KAGECATCH_SENPAI_BOT_ID must be a positive integer")
-        adapter = SenpaiCatcherAdapter(sender_id=sender_id)
+        adapter = SenpaiCatcherAdapter(
+            sender_id=sender_id, character_recognizer=character_recognizer,
+        )
     else:
         sender_username = os.getenv(
             "KAGECATCH_SENPAI_BOT_USERNAME", "SenpaiCatcherBot"
         ).strip()
         if not sender_username:
             raise ValueError("KAGECATCH_SENPAI_BOT_USERNAME must not be empty")
-        adapter = SenpaiCatcherAdapter(sender_username=sender_username)
+        adapter = SenpaiCatcherAdapter(
+            sender_username=sender_username, character_recognizer=character_recognizer,
+        )
 
     # The adapter only calls trace.moe after an exact sender/video/spawn-phrase
     # match. It sends the extracted first frame, never the full Telegram video.
     # Catch command grammar remains unconfigured and therefore disabled.
-    return SpawnDetector(adapters=(adapter,)), CharacterResolver()
+    return SpawnDetector(adapters=(adapter,)), CharacterResolver(), character_recognizer
 
 
 def _configured_runtime(*, self_user_telegram_id: str | None = None):
@@ -186,7 +215,11 @@ def _configured_runtime(*, self_user_telegram_id: str | None = None):
     )
     runtime._selfbot_controller = selfbot
     runtime._panel_queue_client = panel_queue if panel_requester is not None else None
-    runtime._spawn_detector, runtime._character_resolver = _configured_spawn_recognition()
+    (
+        runtime._spawn_detector,
+        runtime._character_resolver,
+        runtime._character_recognizer,
+    ) = _configured_spawn_recognition(core_secret=os.getenv("KAGECATCH_CORE_SECRET", ""))
     from .telegram_auth_flow import TelegramAuthorizationFlow
     auth_flow = TelegramAuthorizationFlow(client_factory=lambda session_string="": factory(session_string), session_manager=manager)
     return manager, runtime, auth_flow
@@ -262,6 +295,7 @@ def create_app(
     app.state.catch_pipeline = catch_pipeline
     app.state.job_queue = job_queue
     app.state.catch_admission = catch_admission
+    app.state.catch_engine = getattr(catch_pipeline, "catch_engine", None)
     app.state.recognition_producer = None
     app.state.recognition_worker = None
     app.state.recognition_worker_task = None
@@ -316,6 +350,15 @@ def create_app(
                     window_seconds=float(os.getenv("KAGECATCH_CATCH_QUOTA_WINDOW_SECONDS", "3600")),
                 )
         catch_engine = getattr(app.state.catch_pipeline, "catch_engine", None)
+        if catch_engine is None and app.state.catch_engine is None:
+            from .engine import CatchEngine
+            app.state.catch_engine = CatchEngine(
+                confidence_threshold=0.92,
+                admission=app.state.catch_admission,
+                enabled=False,
+            )
+        elif catch_engine is not None:
+            app.state.catch_engine = catch_engine
         if (
             catch_engine is not None
             and getattr(catch_engine, "admission", None) is None
@@ -355,6 +398,24 @@ def create_app(
                 detector=spawn_detector,
                 resolver=character_resolver,
                 review_queue=app.state.review_queue,
+            )
+
+        if (
+            app.state.catch_pipeline is None
+            and app.state.review_pipeline is not None
+            and spawn_detector is not None
+        ):
+            from .catch_pipeline import CatchPipeline
+
+            def unavailable_catch_adapter(*_args, **_kwargs):
+                raise RuntimeError("live_catch_adapter_not_configured")
+
+            app.state.catch_pipeline = CatchPipeline(
+                detector=spawn_detector,
+                catch_engine=app.state.catch_engine,
+                adapter_factory=unavailable_catch_adapter,
+                catch_is_enabled=lambda _user_id: False,
+                review_pipeline=app.state.review_pipeline,
             )
 
         if (
@@ -437,6 +498,16 @@ def create_app(
             except Exception:
                 logging.getLogger("kagecatch.core").exception(
                     "Panel queue client shutdown failed"
+                )
+        recognizer = getattr(runtime, "_character_recognizer", None) if runtime is not None else None
+        vision_model = getattr(recognizer, "model", None)
+        vision_close = getattr(vision_model, "close", None)
+        if callable(vision_close):
+            try:
+                await vision_close()
+            except Exception:
+                logging.getLogger("kagecatch.core").exception(
+                    "Character vision client shutdown failed"
                 )
 
     async def restore_authorized_sessions() -> None:

@@ -27,3 +27,6 @@ invocation_logs = false
 [observability.traces]
 enabled = true
 head_sampling_rate = 0.02
+
+[ai]
+binding = "AI"
