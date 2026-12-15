@@ -43,7 +43,6 @@ async function verifySignedRequest(request, env, rawBody) {
   } catch {
     return 503;
   }
-  return 200;
 }
 
 export async function enqueuePanelRequestAndDispatch(request, env, ctx, sendTelegram) {
