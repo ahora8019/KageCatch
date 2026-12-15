@@ -45,7 +45,7 @@ test("Catch status and target panels remain available and describe disabled exec
   assert.match(status.text, /بازبینی‌محور/);
   assert.match(status.text, /هیچ فرمانی ارسال نمی‌کند/);
   assert.match(targets.text, /SenpaiCatcherBot/);
-  assert.match(targets.text, /هیچ مقصدی در حال حاضر فرمان Catch دریافت نمی‌کند/);
+  assert.match(targets.text, /وجود نام یک بات در فهرست/);
 });
 
 test("unknown callback is rejected safely", () => {
@@ -510,19 +510,19 @@ test("Telegram member menu exposes compact Catch and settings controls with no M
 });
 
 test("Telegram bot menus explain Catch and target bot readiness without claiming live execution", () => {
-  assert.match(resolveCallback("catch:open").text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
-  assert.match(resolveCallback("catch:open").text, /پیشنهاد مدل به معنی تشخیص قطعی نیست/);
+  assert.match(resolveCallback("catch:open").text, /حالت فعلی: بازبینی‌محور و Fail-Closed/);
+  assert.match(resolveCallback("catch:open").text, /تشخیص تصویر: پیشنهاد مدل، نه هویت قطعی/);
   const bots = resolveCallback("bots:open");
   assert.match(bots.text, /HentaCatcherBot/);
   assert.match(bots.text, /Character_Catcher_Bot/);
   assert.match(bots.text, /SenpaiCatcherBot/);
-  assert.match(bots.text, /هنوز تست واقعی نگرفتیم/);
+  assert.match(bots.text, /هیچ مقصدی در حال حاضر فرمان Catch دریافت نمی‌کند/);
 });
 
 test("settings callback is concise and keeps help reachable", () => {
   const settings = resolveCallback("settings:open");
   assert.match(settings.text, /⚙️ تنظیمات/);
-  assert.match(settings.text, /بعضی تنظیمات هنوز آماده نیستن/);
+  assert.match(settings.text, /تنظیمات عملیاتی این نصب هنوز از پنل قابل تغییر نیستند/);
   assert.ok(settings.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "help:open"));
 });
 
@@ -1718,17 +1718,17 @@ test("Catch control center explains the real disabled engine state and exposes r
   const callbacks = panel.keyboard.inline_keyboard.flat().map((button) => button.callback_data);
   assert.ok(callbacks.includes("catch:engine"));
   assert.ok(callbacks.includes("catch:targets"));
-  assert.match(panel.text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
-  assert.match(panel.text, /تشخیص کاراکتر: فقط پیشنهاد نام با کمک AI/);
-  assert.match(panel.text, /کاتالوگ هویت‌های معتبر: هنوز خالی/);
+  assert.match(panel.text, /حالت فعلی: بازبینی‌محور و Fail-Closed/);
+  assert.match(panel.text, /تشخیص تصویر: پیشنهاد مدل، نه هویت قطعی/);
+  assert.match(panel.text, /تأیید هویت: نیازمند کاتالوگ معتبر/);
 });
 
 test("Catch engine status is transparent about recognition and dispatch gates", () => {
   const status = resolveCallback("catch:engine");
-  assert.match(status.text, /تشخیص AI: پیشنهاد نام، نیازمند بازبینی/);
-  assert.match(status.text, /کاتالوگ هویت معتبر: خالی/);
-  assert.match(status.text, /آداپتورهای مقصد: آماده\/پیکربندی نشده‌اند/);
-  assert.match(status.text, /Catch و ارسال فرمان: غیرفعال/);
+  assert.match(status.text, /وضعیت زنده از Python Core خوانده می‌شود/);
+  assert.match(status.text, /پذیرش اتمیک/);
+  assert.match(status.text, /آداپتور مجاز/);
+  assert.match(status.text, /اجرای زنده غیرفعال می‌ماند/);
   assert.equal(status.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "catch:enable"), false);
 });
 
