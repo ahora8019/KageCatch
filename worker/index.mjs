@@ -1335,7 +1335,8 @@ async function handleCallback(callback, env) {
   try { await registryRequest(env, '/activity/record', { telegramUserId: callback.from.id, action: callback.data || 'message', firstName: callback.from.first_name, username: callback.from.username }); } catch {}
   let result;
   if (callback.data === "home:admin" && role === "OWNER") {
-    result = { text: "👑 پنل مدیریت KageCatch\n\nبخش مدیریتی موردنظرت را انتخاب کن:", keyboard: buildRoleMenu("OWNER", env.SELF_USER_MODE === "true") };
+    const dashboard = await buildMainDashboard(env, callback.from, role, env.SELF_USER_MODE === "true");
+    result = { text: dashboard.text, keyboard: dashboard.reply_markup };
   } else if (callback.data === "home:status") {
     result = { text: "📊 وضعیت KageCatch\n\nControl Worker: فعال\nPython Core: متصل نیست\nاتصال حساب: هنوز فعال نشده\nاجرای Catch: غیرفعال", keyboard: { inline_keyboard: [[{ text: "⬅️ منوی شروع", callback_data: "menu:main" }]] } };
   } else if (callback.data === "home:help") {
@@ -1345,8 +1346,11 @@ async function handleCallback(callback, env) {
   } else {
     result = resolveCallback(callback.data);
     if (callback.data === "menu:main") {
-      result = { text: "◈ خوش آمدی به KageCatch\n\nبرای ادامه یکی از گزینه‌ها را انتخاب کن:", keyboard: buildStartMenu(role, env.SELF_USER_MODE === "true") };
+      const dashboard = await buildMainDashboard(env, callback.from, role, env.SELF_USER_MODE === "true");
+      result = { text: dashboard.text, keyboard: dashboard.reply_markup };
     }
+  }
+  if (callback.data === 'account:connect')    }
   }
   if (callback.data === 'account:connect') {
     await authStateRequest(env, callback.from.id, "set", { stage: "phone", expiresAt: Date.now() + 300000 });
@@ -1410,21 +1414,39 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
   }
   const displayName = String(telegramUser?.first_name || telegramUser?.username || "کاربر").trim().slice(0, 64);
   let coreStatus = "نامشخص";
+  let sessionStatus = "نامشخص";
+  let catchStatus = "نامشخص";
   if (env.CORE_API_URL && env.CORE_API_SECRET) {
     const health = await coreRequest(env, "GET", "/readyz");
-    if (health.status >= 200 && health.status < 300) coreStatus = "آماده";
+    if (health.status >= 200 && health.status < 300) coreStatus = "در دسترس";
     else if (health.data?.status === "degraded") coreStatus = "پاسخ‌گو، اما آماده نیست";
     else if (health.status === 502 || health.status === 503) coreStatus = "در دسترس نیست";
+    const account = await coreRequest(env, "GET", "/v1/accounts/" + String(telegramUser?.id || ""));
+    if (account.status >= 200 && account.status < 300) {
+      const connected = account.data?.connected === true;
+      sessionStatus = connected ? "متصل" : "متصل نیست";
+      catchStatus = connected ? "خاموش" : "در انتظار اتصال حساب";
+      if (connected) {
+        const current = await coreRequest(env, "GET", "/v1/accounts/" + String(telegramUser.id) + "/catch");
+        if (current.status >= 200 && current.status < 300) {
+          catchStatus = current.data?.enabled ? "روشن" : "خاموش";
+          if (current.data?.execution_ready === false && current.data?.enabled) catchStatus += " · قفل ایمنی";
+        }
+      }
+    } else if (account.status === 404) {
+      sessionStatus = "متصل نیست";
+      catchStatus = "در انتظار اتصال حساب";
+    }
   }
   return {
     text: [
-      "◈ KAGECATCH | داشبورد",
+      "🌸 KAGECATCH | داشبورد",
       "━━━━━━━━━━━━━━━━━━━━",
       `👤 کاربر: ${displayName}`,
       "🟢 هستهٔ کنترل: آنلاین",
       `⚙️ هستهٔ پایتون: ${coreStatus}`,
-      "🔐 نشست: نامشخص",
-      "🎯 وضعیت شکار: غیرفعال",
+      `🔐 نشست: ${sessionStatus}`,
+      `🎯 وضعیت شکار: ${catchStatus}`,
       "━━━━━━━━━━━━━━━━━━━━",
       "یک گزینه را انتخاب کن:",
     ].join("\n"),
