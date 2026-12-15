@@ -267,9 +267,21 @@ test("engine panel reads real Core state and renders explicit enable/disable con
   env.CORE_API_SECRET = "core-test-secret-0123456789abcdef";
   env.CORE_API_DEBUG = true;
   env.CORE_API_FETCH = async (url, init) => {
-    assert.equal(url, "https://core.example/v1/accounts/12345/catch");
     assert.equal(init.method, "GET");
-    return Response.json({ telegram_user_id: 12345, enabled: false, execution_ready: false });
+    const path = new URL(url).pathname;
+    if (path === "/v1/accounts/12345/catch") {
+      return Response.json({
+        telegram_user_id: 12345, enabled: false, mode: "review_only",
+        execution_ready: false, review_ready: true,
+      });
+    }
+    assert.equal(path, "/v1/catch/engine");
+    return Response.json({
+      mode: "review_only", engine_enabled: false, detector_configured: true,
+      review_ready: true, admission_configured: false, enabled_targets: [],
+      character_catalog_size: 14, character_model_configured: true,
+      response_verifier_configured: false, dispatch_ready: false,
+    });
   };
   const accepted = await enqueuePanelRequest(signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 987 }), env);
   const requestId = (await accepted.json()).request_id;
@@ -281,8 +293,8 @@ test("engine panel reads real Core state and renders explicit enable/disable con
     data: "kp:" + requestId + ":engine",
   }, env, async (_env, method, payload) => calls.push({ method, payload }));
   const edit = calls.find((call) => call.method === "editMessageText");
-  assert.match(edit.payload.text, /حالت: ⚪ خاموش/);
-  assert.match(edit.payload.text, /اجرا: ⚪ آماده نیست/);
+  assert.match(edit.payload.text, /نظارت: ⚪ خاموش/);
+  assert.match(edit.payload.text, /ارسال زنده: قفل ایمنی فعال/);
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][0].callback_data, "kp:" + requestId + ":engine_on");
   assert.equal(edit.payload.reply_markup.inline_keyboard[0][1].callback_data, "kp:" + requestId + ":engine");
 });
