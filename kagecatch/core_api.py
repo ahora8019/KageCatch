@@ -130,13 +130,15 @@ def _configured_spawn_recognition(*, core_secret: str | None = None):
     )
     character_recognizer = None
     if worker_url and secret:
-        from .recognition.character_catalog import CharacterCatalog, CharacterRecognitionEngine
+        from .recognition.character_catalog import CharacterRecognitionEngine, load_character_catalog
         from .recognition.model_adapter import CharacterModelAdapter
         from .recognition.worker_ai import WorkerBoundCharacterVisionModel
 
+        catalog_path = os.getenv("KAGECATCH_CHARACTER_CATALOG_PATH", "").strip() or None
+        catalog = load_character_catalog(catalog_path)
         vision_model = WorkerBoundCharacterVisionModel(worker_url, secret, timeout=12.0)
         character_recognizer = CharacterModelAdapter(
-            CharacterRecognitionEngine(CharacterCatalog()),
+            CharacterRecognitionEngine(catalog),
             vision_model,
             timeout_seconds=13.0,
         )
@@ -616,10 +618,16 @@ def create_app(
         adapter_factory_ready = callable(factory) and getattr(factory, "__name__", "") != "unavailable_catch_adapter"
         response_verifier_ready = getattr(factory, "response_verifier_configured", False) is True
         catalog_size = 0
+        character_model_configured = False
         for spawn_adapter in adapters:
             recognizer = getattr(spawn_adapter, "character_recognizer", None)
             recognition_engine = getattr(recognizer, "engine", None)
             catalog = getattr(recognition_engine, "catalog", None)
+            model = getattr(recognizer, "model", None)
+            character_model_configured = character_model_configured or (
+                recognizer is not None and callable(getattr(recognizer, "recognize", None))
+                and callable(getattr(model, "predict", None))
+            )
             try:
                 catalog_size = max(catalog_size, len(catalog) if catalog is not None else 0)
             except (TypeError, ValueError):
@@ -651,6 +659,7 @@ def create_app(
             "admission_configured": admission_ready,
             "adapter_factory_configured": adapter_factory_ready,
             "character_catalog_size": catalog_size,
+            "character_model_configured": character_model_configured,
             "response_verifier_configured": response_verifier_ready,
             "dispatch_ready": dispatch_ready,
             "enabled_targets": [target["source"] for target in enabled_targets],
