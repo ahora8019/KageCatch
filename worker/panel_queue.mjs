@@ -303,6 +303,14 @@ export async function handlePanelCallback(callback, env, telegramApi) {
     await deny();
     return true;
   }
+  if (parsed.action === "engine_on" && env.SELF_USER_CATCH_ENABLE_APPROVED !== "true") {
+    await telegramApi(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "روشن‌کردن حالت Catch تا تأیید مستقل ایمنی قفل است.",
+      show_alert: true,
+    });
+    return true;
+  }
   await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id });
   if (parsed.action === "close") {
     await env.KAGECATCH_DB.prepare(
@@ -321,14 +329,6 @@ export async function handlePanelCallback(callback, env, telegramApi) {
     try {
       const accountPath = "/v1/accounts/" + row.owner_id + "/catch";
       let state;
-      if (parsed.action === "engine_on" && env.SELF_USER_CATCH_ENABLE_APPROVED !== "true") {
-        await telegramApi(env, "answerCallbackQuery", {
-          callback_query_id: callback.id,
-          text: "روشن‌کردن حالت Catch تا تأیید مستقل ایمنی قفل است.",
-          show_alert: true,
-        });
-        return true;
-      }
       if (parsed.action === "engine_on" || parsed.action === "engine_off") {
         const accountState = await requestCore(
           env, "PUT", accountPath, { enabled: parsed.action === "engine_on" },
