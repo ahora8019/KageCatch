@@ -614,12 +614,24 @@ def create_app(
         detector_ready = callable(getattr(spawn_detector, "detect", None))
         factory = getattr(pipeline, "adapter_factory", None)
         adapter_factory_ready = callable(factory) and getattr(factory, "__name__", "") != "unavailable_catch_adapter"
-        # Dispatch additionally requires an approved target command/adapter. All
-        # built-in targets remain disabled until their command and response verifier
-        # have been explicitly reviewed and tested.
+        response_verifier_ready = getattr(factory, "response_verifier_configured", False) is True
+        catalog_size = 0
+        for spawn_adapter in adapters:
+            recognizer = getattr(spawn_adapter, "character_recognizer", None)
+            recognition_engine = getattr(recognizer, "engine", None)
+            catalog = getattr(recognition_engine, "catalog", None)
+            try:
+                catalog_size = max(catalog_size, len(catalog) if catalog is not None else 0)
+            except (TypeError, ValueError):
+                continue
+        # Dispatch requires known identities, atomic admission, an enabled and
+        # approved target, and a factory explicitly marked as using a target-
+        # specific response verifier. The Telegram adapter independently checks
+        # the verifier again before sending.
         dispatch_ready = bool(
             engine_enabled and admission_ready and enabled_targets
             and detector_ready and adapter_factory_ready
+            and catalog_size > 0 and response_verifier_ready
         )
         if dispatch_ready:
             mode = "dispatch"
@@ -638,6 +650,8 @@ def create_app(
             "review_ready": review_ready,
             "admission_configured": admission_ready,
             "adapter_factory_configured": adapter_factory_ready,
+            "character_catalog_size": catalog_size,
+            "response_verifier_configured": response_verifier_ready,
             "dispatch_ready": dispatch_ready,
             "enabled_targets": [target["source"] for target in enabled_targets],
             "configured_sources": configured_sources,
