@@ -12,12 +12,18 @@ function json(data, status = 200) {
 }
 
 function validPayload(payload) {
-  return payload && typeof payload === "object" && !Array.isArray(payload)
-    && typeof payload.owner_id === "string"
-    && /^[1-9][0-9]{0,15}$/.test(payload.owner_id)
-    && Number(payload.owner_id) <= 2 ** 52 - 1
-    && Number.isSafeInteger(payload.chat_id) && payload.chat_id < 0
-    && Number.isSafeInteger(payload.source_message_id) && payload.source_message_id > 0;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)
+    || typeof payload.owner_id !== "string"
+    || !/^[1-9][0-9]{0,15}$/.test(payload.owner_id)
+    || Number(payload.owner_id) > 2 ** 52 - 1
+    || !Number.isSafeInteger(payload.chat_id)
+    || !Number.isSafeInteger(payload.source_message_id)
+    || payload.source_message_id <= 0) return false;
+
+  // A private Saved Messages panel is allowed only when the destination is
+  // the same owner. Group/supergroup requests retain a negative chat id.
+  return payload.chat_id < 0
+    || (payload.chat_id > 0 && payload.chat_id === Number(payload.owner_id));
 }
 
 async function verifySignedRequest(request, env, rawBody) {
@@ -116,13 +122,16 @@ export async function processPanelQueue(env, sendTelegram) {
     if (!row) continue;
     try {
       const callback = (action) => "kp:" + row.request_id + ":" + action;
+      let engineState = null;
+      try {
+        engineState = await requestCore(env, "GET", "/v1/catch/engine");
+      } catch {
+        // Panel delivery remains available even while the Python Core is offline.
+      }
       const sent = await sendTelegram("sendMessage", {
         chat_id: Number(row.chat_id),
-        text: "🌸 ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nوضعیت پنل: 🟢 آماده\nموتور Catch: ⚪ خاموش\nدسترسی: فقط سازنده",
-        reply_markup: { inline_keyboard: [
-          [{ text: "📊 آمار", callback_data: callback("stats") }, { text: "🎯 موتور Catch", callback_data: callback("engine") }],
-          [{ text: "⚙️ تنظیمات", callback_data: callback("settings") }, { text: "🔄 بروزرسانی", callback_data: callback("refresh") }, { text: "✖️ بستن", callback_data: callback("close") }],
-        ] },
+        text: panelDashboardText(engineState),
+        reply_markup: panelDashboardKeyboard(row.request_id),
       });
       const messageId = sent?.message_id;
       if (!Number.isSafeInteger(messageId) || messageId <= 0) throw new Error("invalid_telegram_message");
@@ -142,7 +151,7 @@ export async function processPanelQueue(env, sendTelegram) {
 
 export function parsePanelCallback(data) {
   if (typeof data !== "string") return null;
-  const match = data.match(/^kp:([a-f0-9]{32}):(stats|engine|engine_on|engine_off|settings|refresh|close)$/);
+  const match = data.match(/^kp:([a-f0-9]{32}):(stats|engine|engine_on|engine_off|recognition|settings|refresh|close)$/);
   return match ? { requestId: match[1], action: match[2] } : null;
 }
 
@@ -167,7 +176,7 @@ async function requestCore(env, method, path, payload) {
       "X-KageCatch-Nonce": nonce,
       "X-KageCatch-Signature": signature,
     },
-    body,
+    ...(payload === undefined ? {} : { body }),
   });
   let result = {};
   try { result = await response.json(); } catch {}
@@ -175,22 +184,83 @@ async function requestCore(env, method, path, payload) {
   return result;
 }
 
+function panelDashboardKeyboard(requestId) {
+  return { inline_keyboard: [
+    [
+      { text: "📊 آمار", callback_data: "kp:" + requestId + ":stats" },
+      { text: "🎯 موتور Catch", callback_data: "kp:" + requestId + ":engine" },
+    ],
+    [
+      { text: "👁 تشخیص کاراکتر", callback_data: "kp:" + requestId + ":recognition" },
+      { text: "🔄 بروزرسانی", callback_data: "kp:" + requestId + ":refresh" },
+    ],
+    [{ text: "✖️ بستن", callback_data: "kp:" + requestId + ":close" }],
+  ] };
+}
+
+function panelDashboardText(state) {
+  if (!state) {
+    return [
+      "🌸 KageCatch | پنل سلف",
+      "━━━━━━━━━━━━━━━━",
+      "Python Core: در دسترس نیست",
+      "پنل Worker فعال است؛ وضعیت زندهٔ موتورها خوانده نشد.",
+      "برای بررسی اتصال، بروزرسانی را بزن.",
+    ].join("\n");
+  }
+  return [
+    "🌸 KageCatch | پنل سلف",
+    "━━━━━━━━━━━━━━━━",
+    "Python Core: متصل",
+    "تشخیص کاراکتر: " + (state.character_model_configured ? "متصل" : "پیکربندی نشده"),
+    "کاتالوگ هویت: " + (Number(state.character_catalog_size) || 0) + " کاراکتر",
+    "پردازشگر صف تشخیص: " + (state.recognition_worker_running ? "فعال" : "غیرفعال"),
+    "موتور Catch: " + (state.engine_enabled ? "روشن" : "خاموش"),
+    "حالت: " + (state.mode || "unavailable"),
+    "اجرای زنده: " + (state.dispatch_ready ? "آماده" : "قفل ایمنی فعال"),
+  ].join("\n");
+}
+
 function engineKeyboard(requestId, enabled) {
-  return { inline_keyboard: [[
-    { text: enabled ? "⏸ خاموش کردن حالت" : "🟢 روشن کردن حالت", callback_data: "kp:" + requestId + (enabled ? ":engine_off" : ":engine_on") },
-    { text: "🔄 بروزرسانی", callback_data: "kp:" + requestId + ":engine" },
-  ], [{ text: "⚙️ تنظیمات", callback_data: "kp:" + requestId + ":settings" }]] };
+  return { inline_keyboard: [
+    [{
+      text: enabled ? "⏸ توقف نظارت" : "🟢 شروع نظارت",
+      callback_data: "kp:" + requestId + (enabled ? ":engine_off" : ":engine_on"),
+    }],
+    [
+      { text: "👁 تشخیص کاراکتر", callback_data: "kp:" + requestId + ":recognition" },
+      { text: "🔄 بروزرسانی", callback_data: "kp:" + requestId + ":engine" },
+    ],
+    [{ text: "⬅️ پنل سلف", callback_data: "kp:" + requestId + ":refresh" }],
+  ] };
 }
 
 function engineText(state) {
   return [
     "🎯 موتور Catch",
     "",
-    "حالت: " + (state.enabled ? "🟢 روشن" : "⚪ خاموش"),
-    "اجرا: " + (state.execution_ready ? "🟢 آماده" : "⚪ آماده نیست"),
-    state.execution_ready
-      ? "خط لولهٔ بررسی متصل است."
-      : "تا اتصال کامل، اجرای خودکار غیرفعال است.",
+    "نظارت: " + (state.enabled ? "🟢 روشن" : "⚪ خاموش"),
+    "حالت موتور: " + (state.mode || "unavailable"),
+    "خط تشخیص: " + (state.detector_configured ? "متصل" : "متصل نیست"),
+    "صف بازبینی: " + (state.review_ready ? "آماده" : "آماده نیست"),
+    "پذیرش اتمیک: " + (state.admission_configured ? "آماده" : "آماده نیست"),
+    "مقصد فعال: " + ((state.enabled_targets || []).length),
+    "تأیید پاسخ مقصد: " + (state.response_verifier_configured ? "پیکربندی شده" : "پیکربندی نشده"),
+    "ارسال زنده: " + (state.dispatch_ready ? "آماده" : "قفل ایمنی فعال"),
+  ].join("\n");
+}
+
+function recognitionText(state) {
+  return [
+    "👁 موتور تشخیص کاراکتر",
+    "",
+    "مدل بینایی Worker: " + (state.character_model_configured ? "متصل" : "پیکربندی نشده"),
+    "کاتالوگ: " + (Number(state.character_catalog_size) || 0) + " هویت",
+    "تشخیص Spawn: " + (state.detector_configured ? "فعال" : "غیرفعال"),
+    "صف بازبینی: " + (state.review_ready ? "متصل" : "متصل نیست"),
+    "پردازشگر صف: " + (state.recognition_worker_running ? "فعال" : "غیرفعال"),
+    "",
+    "پیشنهاد مدل بدون تأیید انسانی، هویت قطعی محسوب نمی‌شود.",
   ].join("\n");
 }
 
@@ -247,7 +317,7 @@ export async function handlePanelCallback(callback, env, telegramApi) {
 
   let text;
   let replyMarkup;
-  if (["engine", "engine_on", "engine_off", "settings"].includes(parsed.action)) {
+  if (["engine", "engine_on", "engine_off", "recognition", "refresh", "settings"].includes(parsed.action)) {
     try {
       const path = "/v1/accounts/" + row.owner_id + "/catch";
       let state;
@@ -260,12 +330,19 @@ export async function handlePanelCallback(callback, env, telegramApi) {
         text = [
           "⚙️ وضعیت تنظیمات KageCatch",
           "━━━━━━━━━━━━━━",
-          "حالت Catch: " + (state.enabled ? "روشن" : "خاموش"),
-          "اتصال حساب: برقرار",
-          "موتور اجرایی: " + (state.execution_ready ? "آماده" : "متصل نیست"),
-          "تغییرات حالت از Core خوانده می‌شوند.",
+          "حالت نظارت: " + (state.enabled ? "روشن" : "خاموش"),
+          "تشخیص کاراکتر: " + (state.character_model_configured ? "متصل" : "متصل نیست"),
+          "کاتالوگ هویت: " + (Number(state.character_catalog_size) || 0),
+          "اجرای Catch: " + (state.dispatch_ready ? "آماده" : "قفل ایمنی فعال"),
         ].join("\n");
         replyMarkup = engineKeyboard(parsed.requestId, state.enabled);
+      } else if (parsed.action === "recognition") {
+        text = recognitionText(state);
+        replyMarkup = engineKeyboard(parsed.requestId, state.enabled);
+      } else if (parsed.action === "refresh") {
+        const stats = await readPanelQueueStats(env.KAGECATCH_DB);
+        text = panelDashboardText(state) + "\n\nصف پنل: " + stats.pending + " در انتظار، " + stats.failed + " ناموفق";
+        replyMarkup = panelDashboardKeyboard(parsed.requestId);
       } else {
         text = engineText(state);
         replyMarkup = engineKeyboard(parsed.requestId, state.enabled);
@@ -284,6 +361,7 @@ export async function handlePanelCallback(callback, env, telegramApi) {
         `✅ تکمیل: ${stats.completed}  ·  ❌ ناموفق: ${stats.failed}`,
         `⌛ منقضی: ${stats.expired}  ·  🔒 بسته: ${stats.closed}`,
       ].join("\n");
+      replyMarkup = panelDashboardKeyboard(parsed.requestId);
     } catch {
       text = "⚠️ دریافت آمار از پایگاه داده ممکن نشد؛ دوباره بروزرسانی کن.";
     }
