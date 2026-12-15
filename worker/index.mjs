@@ -408,6 +408,15 @@ export function resolveCallback(data) {
           ...BACK_MENU.inline_keyboard,
         ] },
       };
+    case "catch:targets":
+      return {
+        text: "🤖 KAGECATCH / TARGETS\n━━━━━━━━━━━━━━━━━━\n🔴 SenpaiCatcherBot · ویدیو · /pick · غیرفعال (مقصد Frozen)\n🟡 HentaCatcherBot · تصویر · /catch · آماده نیست؛ تشخیص اختصاصی متصل نشده\n🟡 Character_Catcher_Bot · تصویر · /catch · آماده نیست؛ تشخیص اختصاصی متصل نشده\n━━━━━━━━━━━━━━━━━━\nهیچ‌کدام از مقصدها از این صفحه فرمان دریافت نمی‌کنند. وضعیت مقصدها به معنی تأیید دسترسی یا موفقیت Catch نیست.",
+        keyboard: { inline_keyboard: [
+          [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
+          [{ text: "⬅️ بازگشت به Catch", callback_data: "catch:open" }],
+          ...BACK_MENU.inline_keyboard,
+        ] },
+      };
     case "bots:open":
       return {
         text: "🤖 بات‌های مقصد\n\n• HentaCatcherBot — عکس · /catch\n• Character_Catcher_Bot — عکس · /catch\n• SenpaiCatcherBot — ویدیو · /pick (فعلاً غیرفعاله)\n\nهنوز تست واقعی نگرفتیم؛ پس فعلاً قول Catch موفق نمی‌دیم.",
