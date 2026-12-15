@@ -35,6 +35,15 @@ test("account and security callbacks disclose only current unavailable state", (
   assert.match(resolveCallback("account:disconnect").text, /حساب متصلی ثبت نشده/);
 });
 
+test("Catch status and target panels remain available and describe disabled execution", () => {
+  const status = resolveCallback("catch:open");
+  const targets = resolveCallback("catch:targets");
+  assert.match(status.text, /پیشنهاد نام با کمک AI/);
+  assert.match(status.text, /هیچ فرمانی اجرا نمی‌کند/);
+  assert.match(targets.text, /SenpaiCatcherBot/);
+  assert.match(targets.text, /هیچ‌کدام از مقصدها از این صفحه فرمان دریافت نمی‌کنند/);
+});
+
 test("unknown callback is rejected safely", () => {
   assert.equal(resolveCallback("account:unknown").alert, true);
 });
