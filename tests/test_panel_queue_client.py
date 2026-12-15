@@ -54,3 +54,33 @@ class PanelQueueClientTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    async def test_posts_private_saved_messages_request_only_to_same_owner(self):
+        captured = {}
+
+        async def handler(request):
+            captured["request"] = request
+            return httpx.Response(202, json={"accepted": True, "request_id": "private-123"})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        queue = PanelQueueClient(
+            "https://worker.example",
+            "s" * 40,
+            client=client,
+            clock=lambda: 1_800_000_000,
+            nonce_factory=lambda: "b" * 32,
+        )
+        result = await queue.enqueue(
+            owner_id="12345",
+            chat_id=12345,
+            source_message_id=321,
+        )
+        self.assertTrue(result["accepted"])
+        self.assertEqual(json.loads(captured["request"].content)["chat_id"], 12345)
+        await queue.close()
+
+        queue = PanelQueueClient("https://worker.example", "s" * 40)
+        with self.assertRaises(ValueError):
+            await queue.enqueue(owner_id="12345", chat_id=54321, source_message_id=322)
+        await queue.close()
