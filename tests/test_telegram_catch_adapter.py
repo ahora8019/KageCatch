@@ -51,16 +51,48 @@ class TelegramCatchAdapterTests(unittest.IsolatedAsyncioTestCase):
             candidates=(Candidate("Sakura", 0.99),),
         )
 
-    async def test_sends_command_to_configured_target_using_authorized_client(self):
+    async def test_sends_only_when_target_response_verifier_is_configured(self):
         client = FakeClient()
+
+        async def verifier(*args):
+            return True
+
         adapter = TelethonCatchAdapter(
-            client=client, source="henta_catcher", dispatch_enabled=True
+            client=client,
+            source="henta_catcher",
+            response_verifier=verifier,
+            dispatch_enabled=True,
         )
         receipt = await adapter.send_catch(self.spawn(), "Sakura")
 
         self.assertEqual(client.sent, [("HentaCatcherBot", "/catch Sakura")])
         self.assertEqual(receipt.reference, "HentaCatcherBot:77")
-        self.assertFalse(await adapter.verify_catch(receipt))
+        self.assertTrue(await adapter.verify_catch(receipt))
+
+    async def test_dispatch_cannot_be_enabled_without_target_response_verifier(self):
+        client = FakeClient()
+        with self.assertRaisesRegex(ValueError, "response verifier"):
+            TelethonCatchAdapter(
+                client=client, source="henta_catcher", dispatch_enabled=True
+            )
+        self.assertEqual(client.sent, [])
+
+    async def test_missing_verifier_after_construction_still_blocks_send(self):
+        client = FakeClient()
+
+        async def verifier(*args):
+            return True
+
+        adapter = TelethonCatchAdapter(
+            client=client,
+            source="henta_catcher",
+            response_verifier=verifier,
+            dispatch_enabled=True,
+        )
+        adapter.response_verifier = None
+        with self.assertRaisesRegex(RuntimeError, "response verification"):
+            await adapter.send_catch(self.spawn(), "Sakura")
+        self.assertEqual(client.sent, [])
 
     async def test_only_target_response_verifier_can_confirm_success(self):
         client = FakeClient()
@@ -134,8 +166,15 @@ class TelegramCatchAdapterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_spawn_from_another_source_before_sending(self):
         client = FakeClient()
+
+        async def verifier(*args):
+            return True
+
         adapter = TelethonCatchAdapter(
-            client=client, source="henta_catcher", dispatch_enabled=True
+            client=client,
+            source="henta_catcher",
+            response_verifier=verifier,
+            dispatch_enabled=True,
         )
         spawn = self.spawn()
         wrong = Spawn(
@@ -159,11 +198,19 @@ class TelegramCatchAdapterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_dispatch_requires_explicit_opt_in(self):
         client = FakeClient()
+
+        async def verifier(*args):
+            return True
+
         adapter = TelethonCatchAdapter(
-            client=client, source="henta_catcher", dispatch_enabled=True
+            client=client,
+            source="henta_catcher",
+            response_verifier=verifier,
+            dispatch_enabled=False,
         )
-        receipt = await adapter.send_catch(self.spawn(), "Sakura")
-        self.assertEqual(receipt.reference, "HentaCatcherBot:77")
+        with self.assertRaisesRegex(RuntimeError, "dispatch is disabled"):
+            await adapter.send_catch(self.spawn(), "Sakura")
+        self.assertEqual(client.sent, [])
 
 
     async def test_sent_message_cache_is_bounded_and_evicts_oldest_receipts(self):
