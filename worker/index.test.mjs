@@ -2,7 +2,7 @@ import "./panel_queue.test.mjs";
 import "./telegram_login_ui.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
+import worker, { buildMainMenu, buildRoleMenu, buildStartMenu, buildOwnerSubmenuKeyboard, formatOwnerSubmenuText, buildSelfUserDashboardKeyboard, buildSelfUserCategoriesKeyboard, buildSelfUserReplyKeyboard, buildSelfUserReviewKeyboard, formatSelfUserReviewItem, listSelfUserPendingReviews, resolveSelfUserReview, resolveRole, resolveCallback, commandReply, isSavedAccountStatus } from "./index.mjs";
 
 
 
@@ -17,6 +17,24 @@ test("main menu groups the member controls into three logical rows", () => {
   assert.equal(menu.inline_keyboard.flat().some((button) => button.url), false);
 });
 
+test("Owner submenus use one dashboard title and replace legacy home navigation", () => {
+  const keyboard = buildOwnerSubmenuKeyboard({
+    inline_keyboard: [
+      [{ text: "جزئیات", callback_data: "owner:monitor" }],
+      [{ text: "بازگشت قدیمی", callback_data: "menu:main" }],
+      [{ text: "صفحه Owner", callback_data: "home:admin" }],
+    ],
+  });
+  const buttons = keyboard.inline_keyboard.flat();
+  assert.ok(buttons.some((button) => button.callback_data === "owner:monitor"));
+  assert.equal(buttons.filter((button) => button.callback_data === "home:admin").length, 1);
+  assert.equal(buttons.some((button) => button.callback_data === "menu:main"), false);
+  assert.equal(buttons.at(-1).text, "⬅️ داشبورد مدیریت");
+  const formatted = formatOwnerSubmenuText("وضعیت اعضا");
+  assert.ok(formatted.startsWith("🌸 KAGECATCH | مدیریت"));
+  assert.ok(formatted.includes("وضعیت اعضا"));
+});
+
 test("account submenu keeps connection, account list, security and disconnect accessible", () => {
   const result = resolveCallback("account:open");
   const callbacks = result.keyboard.inline_keyboard.flat().map((button) => button.callback_data);
@@ -27,24 +45,25 @@ test("account submenu keeps connection, account list, security and disconnect ac
 
 test("connect callback starts a Telegram-native phone and keypad login flow", () => {
   const result = resolveCallback("account:connect");
-  assert.match(result.text, /شماره تلفنت/);
-  assert.match(result.text, /صفحه‌کلید داخل همین بات/);
+  assert.match(result.text, /شماره تلفن را/);
+  assert.match(result.text, /صفحه‌کلید امن داخل همین گفت‌وگو/);
   assert.doesNotMatch(result.text, /لینک مخصوص|صفحهٔ ورود باز بشه/);
 });
 
 test("account and security callbacks disclose only current unavailable state", () => {
-  assert.match(resolveCallback("account:list").text, /گزینهٔ «اتصال حساب»/);
-  assert.match(resolveCallback("security:open").text, /از سرور KageCatch عبور می‌کنند/);
-  assert.match(resolveCallback("account:disconnect").text, /حساب متصلی ثبت نشده/);
+  assert.match(resolveCallback("account:list").text, /وضعیت حساب از Python Core/);
+  assert.match(resolveCallback("security:open").text, /از Core عبور می‌کنند/);
+  assert.match(resolveCallback("account:disconnect").text, /قطع می‌شود/);
+  assert.ok(resolveCallback("account:disconnect").keyboard.inline_keyboard.flat().some((button) => button.callback_data === "account:disconnect:confirm"));
 });
 
 test("Catch status and target panels remain available and describe disabled execution", () => {
   const status = resolveCallback("catch:open");
   const targets = resolveCallback("catch:targets");
-  assert.match(status.text, /پیشنهاد نام با کمک AI/);
-  assert.match(status.text, /هیچ فرمانی اجرا نمی‌کند/);
+  assert.match(status.text, /بازبینی‌محور/);
+  assert.match(status.text, /هیچ فرمانی ارسال نمی‌کند/);
   assert.match(targets.text, /SenpaiCatcherBot/);
-  assert.match(targets.text, /هیچ‌کدام از مقصدها از این صفحه فرمان دریافت نمی‌کنند/);
+  assert.match(targets.text, /وجود نام یک بات در فهرست/);
 });
 
 test("unknown callback is rejected safely", () => {
@@ -509,19 +528,19 @@ test("Telegram member menu exposes compact Catch and settings controls with no M
 });
 
 test("Telegram bot menus explain Catch and target bot readiness without claiming live execution", () => {
-  assert.match(resolveCallback("catch:open").text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
-  assert.match(resolveCallback("catch:open").text, /پیشنهاد مدل به معنی تشخیص قطعی نیست/);
+  assert.match(resolveCallback("catch:open").text, /حالت فعلی: بازبینی‌محور و Fail-Closed/);
+  assert.match(resolveCallback("catch:open").text, /تشخیص تصویر: پیشنهاد مدل، نه هویت قطعی/);
   const bots = resolveCallback("bots:open");
   assert.match(bots.text, /HentaCatcherBot/);
   assert.match(bots.text, /Character_Catcher_Bot/);
   assert.match(bots.text, /SenpaiCatcherBot/);
-  assert.match(bots.text, /هنوز تست واقعی نگرفتیم/);
+  assert.match(bots.text, /هیچ مقصدی در حال حاضر فرمان Catch دریافت نمی‌کند/);
 });
 
 test("settings callback is concise and keeps help reachable", () => {
   const settings = resolveCallback("settings:open");
   assert.match(settings.text, /⚙️ تنظیمات/);
-  assert.match(settings.text, /بعضی تنظیمات هنوز آماده نیستن/);
+  assert.match(settings.text, /تنظیمات عملیاتی این نصب هنوز از پنل قابل تغییر نیستند/);
   assert.ok(settings.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "help:open"));
 });
 
@@ -1717,17 +1736,17 @@ test("Catch control center explains the real disabled engine state and exposes r
   const callbacks = panel.keyboard.inline_keyboard.flat().map((button) => button.callback_data);
   assert.ok(callbacks.includes("catch:engine"));
   assert.ok(callbacks.includes("catch:targets"));
-  assert.match(panel.text, /اجرای Catch: غیرفعال و قفل ایمنی فعال/);
-  assert.match(panel.text, /تشخیص کاراکتر: فقط پیشنهاد نام با کمک AI/);
-  assert.match(panel.text, /کاتالوگ هویت‌های معتبر: هنوز خالی/);
+  assert.match(panel.text, /حالت فعلی: بازبینی‌محور و Fail-Closed/);
+  assert.match(panel.text, /تشخیص تصویر: پیشنهاد مدل، نه هویت قطعی/);
+  assert.match(panel.text, /تأیید هویت: نیازمند کاتالوگ معتبر/);
 });
 
 test("Catch engine status is transparent about recognition and dispatch gates", () => {
   const status = resolveCallback("catch:engine");
-  assert.match(status.text, /تشخیص AI: پیشنهاد نام، نیازمند بازبینی/);
-  assert.match(status.text, /کاتالوگ هویت معتبر: خالی/);
-  assert.match(status.text, /آداپتورهای مقصد: آماده\/پیکربندی نشده‌اند/);
-  assert.match(status.text, /Catch و ارسال فرمان: غیرفعال/);
+  assert.match(status.text, /وضعیت زنده از Python Core خوانده می‌شود/);
+  assert.match(status.text, /پذیرش اتمیک/);
+  assert.match(status.text, /آداپتور مجاز/);
+  assert.match(status.text, /اجرای زنده غیرفعال می‌ماند/);
   assert.equal(status.keyboard.inline_keyboard.flat().some((button) => button.callback_data === "catch:enable"), false);
 });
 
@@ -1768,10 +1787,10 @@ test("Self-User dashboard matches the Telegram-native chat layout without Web Ap
     SELF_USER_GROUP_URL: "https://t.me/example_group",
   });
   const buttons = keyboard.inline_keyboard.flat();
-  assert.equal(keyboard.inline_keyboard.length, 5);
-  assert.ok(buttons.some(button => button.callback_data === "catch:open" && button.style === "primary"));
-  assert.ok(buttons.some(button => button.callback_data === "catch:off" && button.style === "danger"));
-  assert.ok(!buttons.some(button => button.callback_data === "catch:on"));
+  assert.equal(keyboard.inline_keyboard.length, 4);
+  assert.ok(buttons.some(button => button.callback_data === "catch:engine"));
+  assert.ok(buttons.some(button => button.callback_data === "menu:main"));
+  assert.ok(!buttons.some(button => button.callback_data === "catch:on" || button.callback_data === "catch:off"));
   assert.ok(buttons.every(button => !button.web_app));
   assert.ok(buttons.some(button => button.callback_data === "self:recover"));
   assert.ok(!buttons.some(button => /members|invites|broadcast|monitor/.test(button.callback_data || "")));

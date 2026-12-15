@@ -216,19 +216,12 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
   const channel = link(env.SELF_USER_CHANNEL_URL);
   const group = link(env.SELF_USER_GROUP_URL);
   const rows = [
-    [
-      { text: "وضعیت موتور Catch", callback_data: "catch:open", style: "primary" },
-      { text: "توقف ایمن", callback_data: "catch:off", style: "danger" },
-    ],
-    [{ text: "حساب و نشست ◈", callback_data: "account:open" }],
-    [
-      { text: "وضعیت عملیات ▤", callback_data: "self:stats", style: "primary" },
-      { text: "بروزرسانی ⟳", callback_data: "self:refresh" },
-    ],
+    [{ text: "🎯 وضعیت Catch Engine", callback_data: "catch:engine" }, { text: "👤 حساب و نشست", callback_data: "account:open" }],
+    [{ text: "📥 صف بازبینی", callback_data: "self:category:review" }, { text: "🩺 سلامت هسته", callback_data: "self:category:health" }],
+    [{ text: "🔄 بروزرسانی وضعیت", callback_data: "self:refresh" }, { text: "🔌 بازیابی اتصال", callback_data: "self:recover" }],
   ];
   if (messenger) rows.push([{ text: "پیام‌رسان اختصاصی", url: messenger }]);
-  rows.push([{ text: "بازیابی اتصال ↻", callback_data: "self:recover" }]);
-  const links = [{ text: "مرکز عملیات ◈", callback_data: "menu:main" }];
+  const links = [{ text: "⌂ داشبورد اصلی", callback_data: "menu:main" }];
   if (channel) links.push({ text: "کانال", url: channel });
   if (group) links.push({ text: "گروه", url: group });
   rows.push(links);
@@ -236,36 +229,51 @@ export function buildSelfUserDashboardKeyboard(env = {}) {
 }
 
 export function buildSelfUserCategoriesKeyboard() {
-  // KageCatch's own product map: each destination names a real system domain,
-  // not a generic automation-bot feature catalogue.
-  const categories = [
-    ["حساب و نشست ◈", "self:category:account"],
-    ["سلامت هسته ⌁", "self:category:health"],
-    ["موتور Catch 🎯", "self:category:catch"],
-    ["مقصدها و منابع ⛭", "self:category:targets"],
-    ["صف بازبینی ◷", "self:category:review"],
-    ["ایمنی و حریم خصوصی ◇", "self:category:security"],
-    ["گزارش عملیات ▤", "self:category:stats"],
-    ["تنظیمات و راهنما ⚙", "self:category:settings"],
+  const rows = [
+    [{ text: "👤 حساب و نشست", callback_data: "self:category:account" }, { text: "🩺 سلامت هسته", callback_data: "self:category:health" }],
+    [{ text: "🎯 موتور Catch", callback_data: "self:category:catch" }, { text: "🤖 مقصدها", callback_data: "self:category:targets" }],
+    [{ text: "📥 صف بازبینی", callback_data: "self:category:review" }, { text: "🛡️ امنیت و حریم خصوصی", callback_data: "self:category:security" }],
+    [{ text: "📊 گزارش عملیات", callback_data: "self:category:stats" }, { text: "⚙️ تنظیمات", callback_data: "self:category:settings" }],
+    [{ text: "❓ راهنما", callback_data: "self:help" }, { text: "⌂ بازگشت به داشبورد", callback_data: "menu:main" }],
   ];
-  return { inline_keyboard: [
-    [ { text: categories[0][0], callback_data: categories[0][1], style: "primary" }, { text: categories[1][0], callback_data: categories[1][1], style: "primary" } ],
-    [ { text: categories[2][0], callback_data: categories[2][1], style: "primary" }, { text: categories[3][0], callback_data: categories[3][1], style: "primary" } ],
-    [ { text: categories[4][0], callback_data: categories[4][1], style: "primary" }, { text: categories[5][0], callback_data: categories[5][1], style: "primary" } ],
-    [ { text: categories[6][0], callback_data: categories[6][1], style: "primary" }, { text: categories[7][0], callback_data: categories[7][1], style: "primary" } ],
-    [
-      { text: "راهنما", callback_data: "self:help" },
-      { text: "زبان", callback_data: "self:language" },
-      { text: "بستن", callback_data: "self:close" },
-    ],
-  ] };
+  return { inline_keyboard: rows };
 }
 
 export function buildSelfUserReplyKeyboard() {
   return { keyboard: [[{ text: "پنل" }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: "یک دستور یا پیام بفرستید…" };
 }
 
-const BACK_MENU = { inline_keyboard: [[{ text: "⬅️ منوی اصلی", callback_data: "menu:main" }]] };
+function buildSubmenuKeyboard(rows = [], parent = null) {
+  const keyboard = rows.filter((row) => Array.isArray(row) && row.length > 0);
+  if (parent && typeof parent.callback_data === "string" && typeof parent.text === "string") {
+    keyboard.push([{ text: parent.text, callback_data: parent.callback_data }]);
+  }
+  keyboard.push([{ text: "⌂ داشبورد اصلی", callback_data: "menu:main" }]);
+  return { inline_keyboard: keyboard };
+}
+
+const BACK_MENU = buildSubmenuKeyboard();
+
+export function buildOwnerSubmenuKeyboard(keyboard = {}) {
+  const rows = Array.isArray(keyboard?.inline_keyboard)
+    ? keyboard.inline_keyboard
+        .map((row) => Array.isArray(row)
+          ? row.filter((button) => button?.callback_data !== "menu:main" && button?.callback_data !== "home:admin")
+          : [])
+        .filter((row) => row.length > 0)
+    : [];
+  rows.push([{ text: "⬅️ داشبورد مدیریت", callback_data: "home:admin" }]);
+  return { inline_keyboard: rows };
+}
+
+export function formatOwnerSubmenuText(value) {
+  const body = typeof value === "string" ? value.trim() : "";
+  return [
+    "🌸 KAGECATCH | مدیریت",
+    "━━━━━━━━━━━━━━━━━━━━",
+    body || "اطلاعاتی برای نمایش وجود ندارد.",
+  ].join("\n");
+}
 
 export function formatSelfUserReviewItem(item, position = 1, total = 1) {
   const candidates = Array.isArray(item?.candidates) ? item.candidates : [];
@@ -376,80 +384,164 @@ export function resolveCallback(data) {
   switch (data) {
     case "account:open":
       return {
-        text: "👤 حساب من\n\nاتصال، نشست‌ها و امنیت حساب تلگرام.",
-        keyboard: { inline_keyboard: [
-          [{ text: "🟢 اتصال حساب", callback_data: "account:connect" }, { text: "📋 حساب متصل", callback_data: "account:list" }],
-          [{ text: "🔒 امنیت", callback_data: "security:open" }, { text: "❌ قطع اتصال", callback_data: "account:disconnect" }],
-          ...BACK_MENU.inline_keyboard,
-        ] },
+        text: "👤 حساب و نشست\n━━━━━━━━━━━━━━━━━━\nاین بخش برای اتصال حساب تلگرام، مشاهده وضعیت نشست و کنترل امنیت ورود است.\n\nاتصال حساب فقط در گفت‌وگوی خصوصی انجام می‌شود.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🔗 اتصال حساب تلگرام", callback_data: "account:connect" }],
+          [{ text: "📋 وضعیت حساب و نشست", callback_data: "account:list" }, { text: "🛡️ امنیت حساب", callback_data: "security:open" }],
+          [{ text: "⏏️ قطع اتصال فعلی", callback_data: "account:disconnect" }],
+        ]),
       };
     case "account:connect":
       return {
-        text: "🟢 اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست؛ کد ورود رو با صفحه‌کلید داخل همین بات وارد می‌کنی.",
-        keyboard: BACK_MENU,
+        text: "🔗 اتصال حساب تلگرام\n━━━━━━━━━━━━━━━━━━\nشماره تلفن را با پیش‌شماره کشور بفرست. کد ورود از طریق صفحه‌کلید امن داخل همین گفت‌وگو وارد می‌شود.\n\nدرخواست ورود پنج دقیقه اعتبار دارد و می‌توانی آن را لغو کنی.",
+        keyboard: buildSubmenuKeyboard([], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
       };
     case "account:list":
-      return { text: "👤 حساب‌های متصل\n\nبرای اضافه کردن حساب، از گزینهٔ «اتصال حساب» استفاده کن.", keyboard: BACK_MENU };
+      return {
+        text: "📋 وضعیت حساب و نشست\n━━━━━━━━━━━━━━━━━━\nوضعیت حساب از Python Core دریافت می‌شود. اگر Core در دسترس نباشد، وضعیت به‌صورت نامشخص نمایش داده خواهد شد.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🔄 بررسی دوباره", callback_data: "account:list" }],
+          [{ text: "🔗 اتصال حساب", callback_data: "account:connect" }, { text: "🛡️ امنیت", callback_data: "security:open" }],
+        ], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+      };
+    case "account:disconnect":
+      return {
+        text: "⏏️ قطع اتصال حساب\n━━━━━━━━━━━━━━━━━━\nبا تأیید، کلاینت فعال تلگرام قطع می‌شود؛ نشست رمزنگاری‌شده برای اتصال مجدد باقی می‌ماند. برای حذف دائمی نشست از مسیر لغو مجوز استفاده خواهد شد.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "تأیید قطع اتصال فعلی", callback_data: "account:disconnect:confirm" }],
+          [{ text: "لغو", callback_data: "account:open" }],
+        ]),
+      };
     case "catch:open":
       return {
-        text: "◈ KAGECATCH / CATCH CENTER\n━━━━━━━━━━━━━━━━━━\n🎯 وضعیت موتور Catch\n🔴 اجرای Catch: غیرفعال و قفل ایمنی فعال\n🟡 تشخیص کاراکتر: فقط پیشنهاد نام با کمک AI\n🟢 بازبینی انسانی: فعال؛ تأیید دستی لازم است\n🔴 کاتالوگ هویت‌های معتبر: هنوز خالی\n🔴 آداپتور مقصدها: پیکربندی نشده\n🔒 ارسال فرمان به مقصد: غیرفعال\n━━━━━━━━━━━━━━━━━━\nپیشنهاد مدل به معنی تشخیص قطعی نیست. تأیید در صف بازبینی نیز هیچ فرمانی اجرا نمی‌کند.",
-        keyboard: { inline_keyboard: [
-          [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
-          [{ text: "🤖 مقصدهای Catch", callback_data: "catch:targets" }, { text: "📋 فهرست بات‌ها", callback_data: "bots:open" }],
-          [{ text: "⚙️ تنظیمات", callback_data: "settings:open" }],
-          ...BACK_MENU.inline_keyboard,
-        ] },
+        text: "🎯 KAGECATCH / مرکز شکار\n━━━━━━━━━━━━━━━━━━\nحالت فعلی: بازبینی‌محور و Fail-Closed\nتشخیص تصویر: پیشنهاد مدل، نه هویت قطعی\nتأیید هویت: نیازمند کاتالوگ معتبر\nاجرای فرمان: قفل تا تأیید آداپتور و پاسخ مقصد\n\nبازبینی دستی مستقل از اجرای Catch است؛ تأیید یک پیشنهاد به‌تنهایی هیچ فرمانی ارسال نمی‌کند.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🧠 وضعیت واقعی Catch Engine", callback_data: "catch:engine" }],
+          [{ text: "🤖 مقصدها و آداپتورها", callback_data: "catch:targets" }, { text: "📚 فهرست بات‌ها", callback_data: "bots:open" }],
+          [{ text: "📊 گزارش عملیات", callback_data: "stats:open" }],
+        ]),
       };
     case "catch:engine":
       return {
-        text: "🧠 KAGECATCH / ENGINE STATUS\n━━━━━━━━━━━━━━━━━━\n🟢 کنترل و صف عملیات: پیاده‌سازی شده\n🟡 تشخیص AI: پیشنهاد نام، نیازمند بازبینی\n🔴 کاتالوگ هویت معتبر: خالی\n🔴 آداپتورهای مقصد: آماده/پیکربندی نشده‌اند\n🔒 Catch و ارسال فرمان: غیرفعال\n━━━━━━━━━━━━━━━━━━\nتا زمان تکمیل کاتالوگ، آزمون زندهٔ هر مقصد و تأیید ایمنی، اجرای Catch باز نمی‌شود.",
-        keyboard: { inline_keyboard: [
+        text: "🧠 وضعیت Catch Engine\n━━━━━━━━━━━━━━━━━━\nوضعیت زنده از Python Core خوانده می‌شود.\n\nتا زمان وجود هویت معتبر، پذیرش اتمیک، آداپتور مجاز و تأیید پاسخ مقصد، اجرای زنده غیرفعال می‌ماند.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🔄 بروزرسانی وضعیت موتور", callback_data: "catch:engine" }],
           [{ text: "🤖 وضعیت مقصدها", callback_data: "catch:targets" }],
-          [{ text: "⬅️ بازگشت به Catch", callback_data: "catch:open" }],
-          ...BACK_MENU.inline_keyboard,
-        ] },
+        ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
       };
     case "catch:targets":
       return {
-        text: "🤖 KAGECATCH / TARGETS\n━━━━━━━━━━━━━━━━━━\n🔴 SenpaiCatcherBot · ویدیو · /pick · غیرفعال (مقصد Frozen)\n🟡 HentaCatcherBot · تصویر · /catch · آماده نیست؛ تشخیص اختصاصی متصل نشده\n🟡 Character_Catcher_Bot · تصویر · /catch · آماده نیست؛ تشخیص اختصاصی متصل نشده\n━━━━━━━━━━━━━━━━━━\nهیچ‌کدام از مقصدها از این صفحه فرمان دریافت نمی‌کنند. وضعیت مقصدها به معنی تأیید دسترسی یا موفقیت Catch نیست.",
-        keyboard: { inline_keyboard: [
-          [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
-          [{ text: "⬅️ بازگشت به Catch", callback_data: "catch:open" }],
-          ...BACK_MENU.inline_keyboard,
-        ] },
+        text: "🤖 مقصدها و آداپتورها\n━━━━━━━━━━━━━━━━━━\nSenpaiCatcherBot · ویدیو · Frozen؛ غیرفعال\nHentaCatcherBot · تصویر · آداپتور/تأیید پاسخ آماده نیست\nCharacter_Catcher_Bot · تصویر · آداپتور/تأیید پاسخ آماده نیست\n\nوجود نام یک بات در فهرست به معنی دسترسی، مجوز ارسال یا موفقیت عملیاتی نیست.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🧠 وضعیت Catch Engine", callback_data: "catch:engine" }],
+          [{ text: "📚 فهرست بات‌ها", callback_data: "bots:open" }],
+        ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
       };
     case "bots:open":
       return {
-        text: "🤖 بات‌های مقصد\n\n• HentaCatcherBot — عکس · /catch\n• Character_Catcher_Bot — عکس · /catch\n• SenpaiCatcherBot — ویدیو · /pick (فعلاً غیرفعاله)\n\nهنوز تست واقعی نگرفتیم؛ پس فعلاً قول Catch موفق نمی‌دیم.",
-        keyboard: { inline_keyboard: [[{ text: "🎯 کنترل Catch", callback_data: "catch:open" }], ...BACK_MENU.inline_keyboard] },
+        text: "🤖 فهرست بات‌های مقصد\n━━━━━━━━━━━━━━━━━━\n۱. HentaCatcherBot — تصویر — غیرفعال\n۲. Character_Catcher_Bot — تصویر — غیرفعال\n۳. SenpaiCatcherBot — ویدیو — Frozen\n\nهیچ مقصدی در حال حاضر فرمان Catch دریافت نمی‌کند. فعال‌سازی هر مقصد به تست مستقل و تأیید دستور/پاسخ آن نیاز دارد.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🎯 مرکز شکار", callback_data: "catch:open" }],
+          [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
+        ]),
       };
     case "settings:open":
       return {
-        text: "⚙️ تنظیمات\n\nبعضی تنظیمات هنوز آماده نیستن؛ بعد از اتصال کامل هسته فعال می‌شن.",
-        keyboard: { inline_keyboard: [
+        text: "⚙️ تنظیمات KageCatch\n━━━━━━━━━━━━━━━━━━\nتنظیمات عملیاتی این نصب هنوز از پنل قابل تغییر نیستند. وضعیت حساب، امنیت، Catch و مقصدها در صفحات جداگانه نمایش داده می‌شوند؛ گزینهٔ غیرفعال به‌عنوان تنظیم فعال نمایش داده نمی‌شود.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "👤 حساب و نشست", callback_data: "account:open" }, { text: "🛡️ امنیت", callback_data: "security:open" }],
+          [{ text: "🎯 Catch Engine", callback_data: "catch:engine" }, { text: "🤖 مقصدها", callback_data: "catch:targets" }],
           [{ text: "❓ راهنما", callback_data: "help:open" }],
-          ...BACK_MENU.inline_keyboard,
-        ] },
+        ]),
       };
     case "stats:open":
-      return { text: "📊 آمار تو\n\nهنوز آماری نداریم؛ وقتی Catch راه بیفته، نتیجه‌ها همین‌جا نمایش داده می‌شن.", keyboard: BACK_MENU };
+      return {
+        text: "📊 گزارش عملیات\n━━━━━━━━━━━━━━━━━━\nهنوز Catch تأییدشده‌ای ثبت نشده است. تعداد پیشنهادهای بازبینی، فرمان‌های ارسال‌شده و نتیجهٔ تأییدشده باید جدا از هم گزارش شوند؛ در حال حاضر هیچ نتیجهٔ شکار زنده‌ای ادعا نمی‌شود.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🧠 وضعیت موتور", callback_data: "catch:engine" }],
+          [{ text: "🤖 مقصدها", callback_data: "catch:targets" }],
+        ]),
+      };
     case "security:open":
       return {
-        text: "🔒 امنیت و نشست‌ها\n\nکد ورود و رمز دومرحله‌ای در گفت‌وگوی خصوصی بات دریافت می‌شوند و از سرور KageCatch عبور می‌کنند. وضعیت ورود موقت با AES-GCM رمزنگاری می‌شود و محتویات کد و رمز در لاگ ثبت نمی‌شوند.\n\nحذف پیام فقط بهترین تلاش است؛ چت بات تلگرام رمزنگاری سرتاسری نیست و حذف کامل از زیرساخت تلگرام تضمین نمی‌شود.",
-        keyboard: BACK_MENU,
+        text: "🛡️ امنیت حساب و نشست\n━━━━━━━━━━━━━━━━━━\nکد ورود و رمز دومرحله‌ای در گفت‌وگوی خصوصی بات دریافت می‌شوند و از Core عبور می‌کنند. وضعیت ورود موقت با AES-GCM رمزنگاری می‌شود و مقادیر حساس در لاگ ذخیره نمی‌شوند.\n\nحذف پیام فقط بهترین تلاش است؛ گفت‌وگوی بات تلگرام رمزنگاری سرتاسری نیست و حذف از زیرساخت تلگرام تضمین نمی‌شود.",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "👤 مدیریت حساب و نشست", callback_data: "account:open" }],
+          [{ text: "📋 وضعیت نشست", callback_data: "account:list" }],
+        ]),
       };
-    case "account:disconnect":
-      return { text: "❌ حساب متصلی ثبت نشده است.", keyboard: BACK_MENU };
     case "help:open":
       return {
-        text: "❓ راهنمای کوچیک KageCatch\n\n🎯 Catch — وضعیت شکار\n🤖 بات‌های مقصد — بات‌هایی که پشتیبانی می‌شن\n👤 حساب من — اتصال و مدیریت حسابت\n📊 آمار من — نتیجهٔ Catchها\n⚙️ تنظیمات — تنظیمات برنامه\n\nدستورها: /start منو · /status وضعیت · /help راهنما",
-        keyboard: BACK_MENU,
+        text: "❓ راهنمای KageCatch\n━━━━━━━━━━━━━━━━━━\n🎯 موتور شکار: وضعیت Engine و قفل‌های اجرا\n🤖 مقصدها: آداپتورها و وضعیت هر بات\n👤 حساب و نشست: اتصال و وضعیت Telegram\n🛡️ امنیت: محدودیت‌ها و حفاظت ورود\n📊 گزارش عملیات: تفکیک پیشنهاد، ارسال و نتیجهٔ تأییدشده\n\nمیانبرها: /start داشبورد · /panel پنل · /status سلامت · /help راهنما",
+        keyboard: buildSubmenuKeyboard([
+          [{ text: "🎯 مرکز شکار", callback_data: "catch:open" }, { text: "👤 حساب و نشست", callback_data: "account:open" }],
+          [{ text: "🤖 مقصدها", callback_data: "catch:targets" }, { text: "📊 گزارش عملیات", callback_data: "stats:open" }],
+        ]),
       };
     case "menu:main":
-      return { text: "◈ ━━━ KAGECATCH ━━━\nپنل کنترل / CONTROL CENTER\n\nبخش موردنظر را انتخاب کن:", keyboard: buildStartMenu() };
+      return { text: "🌸 KAGECATCH | داشبورد\n━━━━━━━━━━━━━━━━━━━━\nبرای ادامه یک بخش را انتخاب کن:", keyboard: buildStartMenu() };
     default:
-      return { text: "این گزینه معتبر نیست. منوی اصلی را دوباره باز کن.", keyboard: BACK_MENU, alert: true };
+      return { text: "این گزینه معتبر نیست. به داشبورد اصلی برگرد.", keyboard: BACK_MENU, alert: true };
   }
+}
+
+
+function buildCatchEngineStatusPage(snapshot, targetsOnly = false) {
+  const safe = snapshot && typeof snapshot === "object" ? snapshot : {};
+  const targets = Array.isArray(safe.targets) ? safe.targets.slice(0, 10) : [];
+  if (targetsOnly) {
+    const lines = targets.map((target) => {
+      const name = String(target?.username || target?.source || "مقصد").slice(0, 64);
+      const media = target?.media_kind === "video" ? "ویدیو" : target?.media_kind === "image" ? "تصویر" : "رسانه نامشخص";
+      const status = target?.enabled ? "فعال" : "غیرفعال";
+      const listener = target?.listener_configured ? "شنونده متصل" : "شنونده متصل نیست";
+      return "• " + name + " · " + media + " · " + status + " · " + listener;
+    });
+    return {
+      text: [
+        "🤖 وضعیت زنده مقصدها",
+        "━━━━━━━━━━━━━━━━━━",
+        ...(lines.length ? lines : ["فهرست مقصدها از Core دریافت نشد."]),
+        "━━━━━━━━━━━━━━━━━━",
+        "هیچ مقصدی به‌دلیل وجود نام در فهرست، مجاز به دریافت فرمان محسوب نمی‌شود.",
+      ].join("\n"),
+      keyboard: buildSubmenuKeyboard([
+        [{ text: "🧠 وضعیت Catch Engine", callback_data: "catch:engine" }],
+      ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
+    };
+  }
+  const modeLabels = {
+    dispatch: "ارسال زنده (نیازمند بررسی نهایی)",
+    review_only: "بازبینی دستی",
+    detection_only: "تشخیص بدون صف بازبینی",
+    unavailable: "در دسترس نیست",
+  };
+  const checks = [
+    ["Engine", safe.engine_enabled === true ? "فعال" : "خاموش"],
+    ["Pipeline", safe.pipeline_configured === true ? "پیکربندی شده" : "پیکربندی نشده"],
+    ["Detector", safe.detector_configured === true ? "متصل" : "متصل نیست"],
+    ["صف بازبینی", safe.review_ready === true ? "آماده" : "آماده نیست"],
+    ["پذیرش اتمیک", safe.admission_configured === true ? "متصل" : "متصل نیست"],
+    ["Worker تشخیص", safe.recognition_worker_running === true ? "در حال اجرا" : "متوقف/پیکربندی نشده"],
+    ["ارسال زنده", safe.dispatch_ready === true ? "آماده" : "قفل ایمنی فعال"],
+  ];
+  return {
+    text: [
+      "🧠 KAGECATCH | وضعیت Catch Engine",
+      "━━━━━━━━━━━━━━━━━━",
+      "حالت اجرا: " + (modeLabels[safe.mode] || "نامشخص"),
+      ...checks.map(([label, value]) => label + ": " + value),
+      "مقصدهای فعال: " + (Array.isArray(safe.enabled_targets) && safe.enabled_targets.length ? safe.enabled_targets.join(", ") : "هیچ‌کدام"),
+      "━━━━━━━━━━━━━━━━━━",
+      safe.dispatch_ready === true
+        ? "وضعیت اجرای زنده آماده گزارش شده است؛ پیش از استفاده، آزمون کنترل‌شدهٔ مقصد لازم است."
+        : "ارسال واقعی قفل است. هیچ فرمانی ارسال نمی‌شود و رویدادهای قابل تشخیص به بازبینی دستی می‌روند.",
+    ].join("\n"),
+    keyboard: buildSubmenuKeyboard([
+      [{ text: "🔄 بروزرسانی وضعیت موتور", callback_data: "catch:engine" }],
+      [{ text: "🤖 مشاهده مقصدها", callback_data: "catch:targets" }],
+    ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
+  };
 }
 
 export function commandReply(text) {
@@ -707,7 +799,7 @@ export class ConnectionLinkStore {
     }
     if (url.pathname === '/activity/record') {
       const { telegramUserId, action, firstName, username } = body || {};
-      if (!Number.isSafeInteger(telegramUserId) || telegramUserId <= 0 || typeof action !== 'string' || !/^(start|panel|message|command|catch:open|bots:open|account:connect|account:list|stats:open|settings:open|security:open|account:disconnect|help:open|owner:[a-z0-9:_-]+|home:[a-z]+)$/.test(action)) return json({ error: 'invalid_activity' }, 400);
+      if (!Number.isSafeInteger(telegramUserId) || telegramUserId <= 0 || typeof action !== 'string' || !/^(start|panel|message|command|catch:open|bots:open|account:connect|account:list|stats:open|settings:open|security:open|account:disconnect|account:disconnect:confirm|help:open|owner:[a-z0-9:_-]+|home:[a-z]+)$/.test(action)) return json({ error: 'invalid_activity' }, 400);
       const key = 'user:' + telegramUserId;
       const existing = await this.state.storage.get(key);
       if (!existing) return json({ error: 'user_not_found' }, 404);
@@ -842,7 +934,7 @@ function activityLabel(action) {
   const labels = {
     start: "شروع بات", panel: "باز کردن پنل", message: "ارسال پیام (بدون ذخیره متن)", command: "اجرای دستور",
     "catch:open": "ورود به کنترل Catch", "bots:open": "مشاهده بات‌های مقصد", "account:connect": "اتصال حساب تلگرام",
-    "account:list": "مشاهده حساب متصل", "stats:open": "مشاهده آمار", "settings:open": "باز کردن تنظیمات",
+    "account:list": "مشاهده حساب متصل", "account:disconnect:confirm": "قطع اتصال کلاینت تلگرام", "stats:open": "مشاهده آمار", "settings:open": "باز کردن تنظیمات",
     "security:open": "مشاهده امنیت حساب", "account:disconnect": "قطع اتصال حساب", "help:open": "مشاهده راهنما",
     "home:admin": "بازگشت به منوی Owner", "owner:monitor": "باز کردن نظارت کاربران",
     "owner:invites": "مدیریت دعوت‌ها", "owner:members": "مدیریت اعضا", "owner:stats": "مشاهده نمای کلی",
@@ -1155,10 +1247,11 @@ async function handleCallback(callback, env) {
       return;
     } else if (callback.data === "menu:main") {
       try { await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id }); } catch {}
+      const dashboard = await buildMainDashboard(env, callback.from, role, true);
       await telegramApi(env, "editMessageText", {
         chat_id: chat.id, message_id: callback.message.message_id,
-        text: "◈ KAGECATCH | مرکز عملیات\n\nحوزهٔ موردنظر را انتخاب کن:",
-        reply_markup: buildSelfUserCategoriesKeyboard(),
+        text: dashboard.text,
+        reply_markup: dashboard.reply_markup,
       });
       return;
     } else if (callback.data.startsWith("self:category:")) {
@@ -1344,6 +1437,8 @@ async function handleCallback(callback, env) {
     result = { text: "❓ راهنمای KageCatch\n\nاز منوی همین گفت‌وگو برای کنترل بات استفاده کن. دستورهای /start، /panel و /status هم میانبر هستند.", keyboard: { inline_keyboard: [[{ text: "⬅️ منوی شروع", callback_data: "menu:main" }]] } };
   } else if (callback.data?.startsWith("owner:")) {
     result = await handleOwnerCallback(callback, env);
+    result.text = formatOwnerSubmenuText(result.text);
+    result.keyboard = buildOwnerSubmenuKeyboard(result.keyboard);
   } else {
     result = resolveCallback(callback.data);
     if (callback.data === "menu:main") {
@@ -1353,7 +1448,49 @@ async function handleCallback(callback, env) {
   }
   if (callback.data === 'account:connect') {
     await authStateRequest(env, callback.from.id, "set", { stage: "phone", expiresAt: Date.now() + 300000 });
-    result = { text: "◈ اتصال حساب تلگرام\n\nشماره تلفنت رو با پیش‌شماره کشور بفرست.\nنمونه: +98912…\n\n⏳ این درخواست ۵ دقیقه اعتبار داره.", keyboard: BACK_MENU };
+    result = {
+      text: "🔗 اتصال حساب تلگرام\n━━━━━━━━━━━━━━━━━━\nشماره تلفن را با پیش‌شماره کشور بفرست. کد ورود از صفحه‌کلید همین بات وارد می‌شود.\n\nاین درخواست پنج دقیقه اعتبار دارد.",
+      keyboard: buildSubmenuKeyboard([], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+    };
+  }
+  if (callback.data === "account:list") {
+    const account = await coreRequest(env, "GET", "/v1/accounts/" + String(callback.from.id));
+    const status = account.status >= 200 && account.status < 300
+      ? account.data?.connected === true ? "🟢 کلاینت فعال است"
+        : account.data?.session_saved === true ? "🟡 نشست ذخیره شده؛ کلاینت متصل نیست"
+        : "🔴 حساب متصل نیست"
+      : account.status === 404 ? "🔴 حسابی ثبت نشده است"
+        : "⚪ وضعیت حساب از Core دریافت نشد";
+    result = {
+      text: "📋 وضعیت حساب و نشست\n━━━━━━━━━━━━━━━━━━\n" + status + "\n\nمحتوای نشست یا اطلاعات ورود در این صفحه نمایش داده نمی‌شود.",
+      keyboard: buildSubmenuKeyboard([
+        [{ text: "🔄 بررسی دوباره", callback_data: "account:list" }],
+        [{ text: "🔗 اتصال حساب", callback_data: "account:connect" }, { text: "🛡️ امنیت", callback_data: "security:open" }],
+      ], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+    };
+  }
+  if (callback.data === "account:disconnect:confirm") {
+    const disconnected = await coreRequest(env, "POST", "/v1/accounts/" + String(callback.from.id) + "/disconnect");
+    const ok = disconnected.status >= 200 && disconnected.status < 300;
+    result = {
+      text: ok
+        ? "⏏️ کلاینت فعال قطع شد. نشست مجاز ذخیره‌شده حذف نشده و ممکن است پس از راه‌اندازی دوباره متصل شود."
+        : "⚠️ قطع اتصال انجام نشد: " + String(disconnected.data?.detail || disconnected.data?.error || "وضعیت Core نامشخص است"),
+      keyboard: buildSubmenuKeyboard([
+        [{ text: "📋 بررسی وضعیت حساب", callback_data: "account:list" }],
+      ], { text: "⬅️ بازگشت به حساب و نشست", callback_data: "account:open" }),
+    };
+  }
+  if (callback.data === "catch:engine" || callback.data === "catch:targets") {
+    const engine = await coreRequest(env, "GET", "/v1/catch/engine");
+    result = engine.status >= 200 && engine.status < 300
+      ? buildCatchEngineStatusPage(engine.data, callback.data === "catch:targets")
+      : {
+          text: "⚠️ وضعیت زنده Catch Engine از Python Core دریافت نشد. هیچ وضعیت آماده یا اجرای موفقی فرض نشده است.",
+          keyboard: buildSubmenuKeyboard([
+            [{ text: "🔄 تلاش دوباره", callback_data: "catch:engine" }],
+          ], { text: "⬅️ بازگشت به مرکز شکار", callback_data: "catch:open" }),
+        };
   }
   if (result.alert) {
     // The callback was already acknowledged; the message itself carries the validation notice.

@@ -397,6 +397,8 @@ def create_app(
                 review_queue=app.state.review_queue,
             )
 
+        controller = getattr(runtime, "_selfbot_controller", None) if runtime is not None else None
+        catch_opt_in = getattr(controller, "is_enabled", None)
         if (
             app.state.catch_pipeline is None
             and app.state.review_pipeline is not None
@@ -412,7 +414,10 @@ def create_app(
                 detector=spawn_detector,
                 catch_engine=app.state.catch_engine,
                 adapter_factory=unavailable_catch_adapter,
-                catch_is_enabled=lambda _user_id: False,
+                catch_is_enabled=(
+                    lambda user_id: catch_opt_in(user_id) is True
+                    if callable(catch_opt_in) else False
+                ),
                 review_pipeline=app.state.review_pipeline,
             )
 
@@ -580,6 +585,70 @@ def create_app(
             "connected": connected,
         }
 
+    def catch_engine_snapshot() -> dict:
+        engine = app.state.catch_engine
+        pipeline = app.state.catch_pipeline
+        admission = app.state.catch_admission or getattr(engine, "admission", None)
+        adapters = tuple(getattr(spawn_detector, "adapters", ()) or ())
+        configured_sources = sorted({
+            str(getattr(adapter, "target_name", ""))
+            for adapter in adapters
+            if getattr(adapter, "target_name", None)
+        })
+        from .adapters import TARGETS
+        targets = [
+            {
+                "source": target.source,
+                "username": target.username,
+                "media_kind": target.media_kind,
+                "command": target.command,
+                "enabled": bool(target.enabled),
+                "listener_configured": target.source in configured_sources,
+            }
+            for target in TARGETS.values()
+        ]
+        enabled_targets = [target for target in targets if target["enabled"]]
+        engine_enabled = getattr(engine, "enabled", False) is True
+        admission_ready = admission is not None and callable(getattr(admission, "reserve", None))
+        review_ready = callable(getattr(app.state.review_pipeline, "process_spawn", None))
+        detector_ready = callable(getattr(spawn_detector, "detect", None))
+        factory = getattr(pipeline, "adapter_factory", None)
+        adapter_factory_ready = callable(factory) and getattr(factory, "__name__", "") != "unavailable_catch_adapter"
+        # Dispatch additionally requires an approved target command/adapter. All
+        # built-in targets remain disabled until their command and response verifier
+        # have been explicitly reviewed and tested.
+        dispatch_ready = bool(
+            engine_enabled and admission_ready and enabled_targets
+            and detector_ready and adapter_factory_ready
+        )
+        if dispatch_ready:
+            mode = "dispatch"
+        elif review_ready and detector_ready:
+            mode = "review_only"
+        elif detector_ready:
+            mode = "detection_only"
+        else:
+            mode = "unavailable"
+        worker_task = app.state.recognition_worker_task
+        return {
+            "mode": mode,
+            "engine_enabled": engine_enabled,
+            "pipeline_configured": pipeline is not None,
+            "detector_configured": detector_ready,
+            "review_ready": review_ready,
+            "admission_configured": admission_ready,
+            "adapter_factory_configured": adapter_factory_ready,
+            "dispatch_ready": dispatch_ready,
+            "enabled_targets": [target["source"] for target in enabled_targets],
+            "configured_sources": configured_sources,
+            "targets": targets,
+            "recognition_worker_running": bool(worker_task is not None and not worker_task.done()),
+        }
+
+    @app.get("/v1/catch/engine", dependencies=[Depends(require_core_auth)])
+    async def catch_engine_status():
+        return catch_engine_snapshot()
+
     @app.get("/v1/accounts/{telegram_user_id}/catch", dependencies=[Depends(require_core_auth)])
     async def catch_status(telegram_user_id: int):
         if telegram_user_id <= 0 or telegram_user_id > (2**52 - 1):
@@ -589,10 +658,13 @@ def create_app(
         controller = getattr(runtime, "_selfbot_controller", None)
         if controller is None or not callable(getattr(controller, "is_enabled", None)):
             raise HTTPException(status_code=503, detail="catch_controller_not_configured")
+        snapshot = catch_engine_snapshot()
         return {
             "telegram_user_id": telegram_user_id,
             "enabled": bool(controller.is_enabled(str(telegram_user_id))),
-            "execution_ready": app.state.review_pipeline is not None,
+            "mode": snapshot["mode"],
+            "execution_ready": snapshot["dispatch_ready"],
+            "review_ready": snapshot["review_ready"],
         }
 
     @app.put("/v1/accounts/{telegram_user_id}/catch", dependencies=[Depends(require_core_auth)])
@@ -613,10 +685,13 @@ def create_app(
         if not isinstance(enabled, bool):
             raise HTTPException(status_code=400, detail="enabled_boolean_required")
         result = bool(setter(str(telegram_user_id), enabled))
+        snapshot = catch_engine_snapshot()
         return {
             "telegram_user_id": telegram_user_id,
             "enabled": result,
-            "execution_ready": app.state.review_pipeline is not None,
+            "mode": snapshot["mode"],
+            "execution_ready": snapshot["dispatch_ready"],
+            "review_ready": snapshot["review_ready"],
         }
 
     @app.post("/v1/accounts/{telegram_user_id}/connect", dependencies=[Depends(require_core_auth)])
