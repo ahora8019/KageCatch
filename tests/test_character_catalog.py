@@ -113,10 +113,6 @@ class CharacterCatalogTests(unittest.TestCase):
         self.assertEqual(consumed, [0, 1, 2, 3])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_loads_packaged_seed_catalog_for_real_recognition_wiring(self):
         catalog = load_character_catalog()
         self.assertGreaterEqual(len(catalog), 10)
@@ -135,3 +131,7 @@ if __name__ == "__main__":
             path.write_text(json.dumps({"schema_version": 2, "characters": []}), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "schema_version 1"):
                 load_character_catalog(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
