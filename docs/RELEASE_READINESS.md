@@ -1,8 +1,8 @@
 # KageCatch 1.0.0 — Release Readiness
 
 **Decision as of 2026-12-15: NO-GO.**  
-**Current candidate work:** `feat/self-user-single-account` / PR #97.  
-**Main baseline inspected:** `a012e88201d7e8f6e8136d0b17ad975948baa7e2`.  
+**Current main commit:** `0908457cce658c8a653088ed5c7c7f9a077eff67` (Self-User PR #97 merged).  
+**Pre-merge main baseline:** `a012e88201d7e8f6e8136d0b17ad975948baa7e2`.  
 **Purpose:** release gate for a real KageCatch 1.0.0 deployment. This checklist must be evaluated against the exact release commit, not a feature branch or an earlier CI run.
 
 A passing unit-test workflow is necessary but does not prove that the real Telegram account, Worker, D1 database, Core host, or webhook are production-ready. No Production deployment or live Telegram cutover is implied by this document.
@@ -46,8 +46,8 @@ A passing unit-test workflow is necessary but does not prove that the real Teleg
 
 ### P1 — Current candidate has not completed final release CI
 
-- [ ] Python unit suite passes on the exact candidate SHA.
-- [ ] Cloudflare Worker unit suite passes on the exact candidate SHA.
+- [x] Python unit suite passes on the merged Main commit `0908457cce658c8a653088ed5c7c7f9a077eff67`.
+- [x] Cloudflare Worker unit suite passes on the merged Main commit `0908457cce658c8a653088ed5c7c7f9a077eff67`.
 - [ ] Packaging/install and migration tests pass.
 - [ ] The CI workflow is expanded or supplemented with static checks and integration tests for D1/Worker/Core contracts.
 - [ ] A Preview smoke test validates webhook authentication, owner-only access, health, account connection lifecycle, queue recovery, and review resolution.
@@ -55,9 +55,9 @@ A passing unit-test workflow is necessary but does not prove that the real Teleg
 
 ## Current repository evidence
 
-- The default branch is `main`; it was at `a012e88201d7e8f6e8136d0b17ad975948baa7e2` when this release audit was prepared.
+- The default branch is `main`; the Self-User increment was merged by squash as commit `0908457cce658c8a653088ed5c7c7f9a077eff67` on 2026-12-15.
 - The package metadata still reports version `0.1.0`; no GitHub release or version tag was present at inspection.
-- PR #97 contains the single-owner Self-User profile, the KageCatch-native Telegram UI, and the owner-scoped manual-review interaction. It remains a feature PR until merged.
+- PR #97 (`feat: add safe single-account Self-User mode`) is merged. Its CI passed on head `ef9ad7f196d4538f84652a6317390f78070d807d`, and the post-merge Main CI passed on `0908457cce658c8a653088ed5c7c7f9a077eff67` (Python tests and Cloudflare Worker tests). See [merge PR #97](https://github.com/ahora8019/KageCatch/pull/97) and [post-merge CI](https://github.com/ahora8019/KageCatch/actions/runs/49435269383).
 - The Self-User review approve action records an owner decision in D1 only. It deliberately does not dispatch a Catch command.
 - The mainline Core accepts an injected `catch_pipeline`; the normal startup path continues with the review pipeline unless a CatchPipeline is explicitly supplied. This is an intentional safety boundary, not evidence that automated Catch is operational.
 - The mainline Senpai recognition path identifies anime/scene metadata, not a verified character in the frame. The current adapter sets character confidence to zero and the target command remains disabled.
