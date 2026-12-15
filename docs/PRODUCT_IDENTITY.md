@@ -65,7 +65,7 @@ The owner menu should expose KageCatch domains, not a generic list of unrelated 
 - گزارش عملیات
 - تنظیمات
 
-A menu destination must route to a real page or show a clear unavailable-state explanation. The review queue is implemented in the Core/storage layer, but its owner-facing decision interface is not complete; do not present it as a working control until wired and tested.
+A menu destination must route to a real page or show a clear unavailable-state explanation. In the current Self-User branch, the review destination lists only the configured owner's pending items and records an explicit approve/reject decision in D1. Approval records a human decision only; it does not dispatch a Catch command. The UI must keep that distinction visible.
 
 ## Single-owner boundaries
 
