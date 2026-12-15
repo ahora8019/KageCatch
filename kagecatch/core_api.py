@@ -112,12 +112,6 @@ def _configuration_presence(
         "session_encryption_key_configured": bool(os.getenv("KAGECATCH_FERNET_KEY")),
         "session_store_url_configured": bool(os.getenv("KAGECATCH_SESSION_STORE_URL")),
         "telethon_available": importlib.util.find_spec("telethon") is not None,
-        "character_vision_worker_configured": bool(
-            (os.getenv("KAGECATCH_CHARACTER_RECOGNITION_URL")
-             or os.getenv("KAGECATCH_PANEL_QUEUE_URL")
-             or os.getenv("KAGECATCH_SESSION_STORE_URL"))
-            and secret
-        ),
     }
 
 
@@ -171,7 +165,7 @@ def _configured_spawn_recognition(*, core_secret: str | None = None):
     # The adapter only calls trace.moe after an exact sender/video/spawn-phrase
     # match. It sends the extracted first frame, never the full Telegram video.
     # Catch command grammar remains unconfigured and therefore disabled.
-    return SpawnDetector(adapters=(adapter,)), CharacterResolver(), character_recognizer
+    return SpawnDetector(adapters=(adapter,)), CharacterResolver()
 
 
 def _configured_runtime(*, self_user_telegram_id: str | None = None):
@@ -215,11 +209,14 @@ def _configured_runtime(*, self_user_telegram_id: str | None = None):
     )
     runtime._selfbot_controller = selfbot
     runtime._panel_queue_client = panel_queue if panel_requester is not None else None
-    (
-        runtime._spawn_detector,
-        runtime._character_resolver,
-        runtime._character_recognizer,
-    ) = _configured_spawn_recognition(core_secret=os.getenv("KAGECATCH_CORE_SECRET", ""))
+    runtime._spawn_detector, runtime._character_resolver = _configured_spawn_recognition(
+        core_secret=os.getenv("KAGECATCH_CORE_SECRET", "")
+    )
+    runtime._character_recognizer = next((
+        getattr(adapter, "character_recognizer", None)
+        for adapter in getattr(runtime._spawn_detector, "adapters", ())
+        if getattr(adapter, "character_recognizer", None) is not None
+    ), None)
     from .telegram_auth_flow import TelegramAuthorizationFlow
     auth_flow = TelegramAuthorizationFlow(client_factory=lambda session_string="": factory(session_string), session_manager=manager)
     return manager, runtime, auth_flow
@@ -403,7 +400,8 @@ def create_app(
         if (
             app.state.catch_pipeline is None
             and app.state.review_pipeline is not None
-            and spawn_detector is not None
+            and callable(getattr(spawn_detector, "detect", None))
+            and callable(getattr(app.state.review_pipeline, "process_spawn", None))
         ):
             from .catch_pipeline import CatchPipeline
 
