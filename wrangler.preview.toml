@@ -16,3 +16,7 @@ binding = "KAGECATCH_DB"
 database_name = "kagecatch-sessions-preview"
 database_id = "ef313232-4bfb-43df-915b-d7b22b076fa2"
 remote = true
+
+[ai]
+binding = "AI"
+remote = true

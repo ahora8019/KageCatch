@@ -150,5 +150,25 @@ class CoreApiReviewLifecycleTests(unittest.TestCase):
         self.assertIs(app.state.review_pipeline, pipeline)
 
 
+    def test_default_catch_engine_is_wired_but_remains_fail_closed(self):
+        class Detector:
+            async def detect(self, event):
+                return None
+
+        app = create_app(
+            core_secret=SECRET,
+            runtime=object(),
+            session_manager=object(),
+            review_queue=object(),
+            spawn_detector=Detector(),
+            character_resolver=object(),
+        )
+        with TestClient(app):
+            self.assertIsNotNone(app.state.catch_engine)
+            self.assertFalse(app.state.catch_engine.enabled)
+            self.assertIsNotNone(app.state.catch_pipeline)
+            self.assertIs(app.state.catch_pipeline.catch_engine, app.state.catch_engine)
+
+
 if __name__ == "__main__":
     unittest.main()
