@@ -401,13 +401,26 @@ test("Core GET callback requests omit the request body", async () => {
 test("recognition callback displays the live model and catalog gates", async () => {
   const env = envWithDb();
   env.CORE_API_URL = "https://core.example";
-  env.CORE_API_FETCH = async () => Response.json({
-    character_model_configured: true,
-    character_catalog_size: 14,
-    detector_configured: true,
-    review_ready: true,
-    recognition_worker_running: true,
-  });
+  const requestedPaths = [];
+  env.CORE_API_FETCH = async (url) => {
+    const path = new URL(url).pathname;
+    requestedPaths.push(path);
+    if (path.startsWith("/v1/accounts/")) {
+      return Response.json({
+        enabled: false,
+        mode: "review_only",
+        execution_ready: false,
+        review_ready: true,
+      });
+    }
+    return Response.json({
+      character_model_configured: true,
+      character_catalog_size: 14,
+      detector_configured: true,
+      review_ready: true,
+      recognition_worker_running: true,
+    });
+  };
   const accepted = await enqueuePanelRequest(
     signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 987 }),
     env,
@@ -422,6 +435,10 @@ test("recognition callback displays the live model and catalog gates", async () 
     data: "kp:" + requestId + ":recognition",
   }, env, async (_env, method, payload) => calls.push({ method, payload }));
 
+  assert.deepEqual(requestedPaths.sort(), [
+    "/v1/accounts/12345/catch",
+    "/v1/catch/engine",
+  ]);
   assert.match(calls.at(-1).payload.text, /مدل بینایی Worker: متصل/);
   assert.match(calls.at(-1).payload.text, /کاتالوگ: 14 هویت/);
   assert.match(calls.at(-1).payload.text, /تأیید انسانی/);
