@@ -83,14 +83,23 @@ class D1JobQueue:
                                       "lease_generation":lease_generation, "retry_delay":retry_delay})
         return result["status"]
 
+    @staticmethod
+    def _count(value, field: str) -> int:
+        if type(value) is not int or value < 0:
+            raise RuntimeError(f"D1 job queue returned an invalid {field} count")
+        return value
+
     async def recover_expired(self) -> int:
-        return int((await self._request({"action":"recover_expired"}))["recovered"])
+        data = await self._request({"action":"recover_expired"})
+        return self._count(data.get("recovered"), "recovered")
 
     async def pending_count(self) -> int:
-        return int((await self._request({"action":"count", "kind":"pending"}))["count"])
+        data = await self._request({"action":"count", "kind":"pending"})
+        return self._count(data.get("count"), "pending")
 
     async def dead_letter_count(self) -> int:
-        return int((await self._request({"action":"count", "kind":"dead"}))["count"])
+        data = await self._request({"action":"count", "kind":"dead"})
+        return self._count(data.get("count"), "dead")
 
     async def close(self) -> None:
         if self._owns_client: await self._client.aclose()
