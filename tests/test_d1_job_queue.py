@@ -70,6 +70,23 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
             "worker_id": "worker-a", "lease_generation": 7,
         })
 
+    async def test_count_endpoints_reject_coercible_or_negative_values(self):
+        methods = {
+            "recover_expired": (lambda queue: queue.recover_expired(), "recovered"),
+            "pending_count": (lambda queue: queue.pending_count(), "count"),
+            "dead_letter_count": (lambda queue: queue.dead_letter_count(), "count"),
+        }
+        for method, (invoke, field) in methods.items():
+            for invalid in (True, -1, 1.5, "2", None):
+                async def handler(request, value=invalid, key=field):
+                    return httpx.Response(200, json={key: value})
+
+                async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                    queue = D1JobQueue(BASE_URL, SECRET, client=client)
+                    with self.subTest(method=method, value=invalid):
+                        with self.assertRaises(RuntimeError):
+                            await invoke(queue)
+
     async def test_rejects_insecure_url_and_short_secret(self):
         with self.assertRaises(ValueError):
             D1JobQueue("http://control.example.test", SECRET)
