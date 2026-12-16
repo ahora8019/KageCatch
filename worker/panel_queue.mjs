@@ -271,8 +271,16 @@ async function readPanelQueueStats(db) {
     "SELECT status, COUNT(*) AS total FROM panel_requests GROUP BY status"
   ).all();
   const counts = { pending: 0, processing: 0, completed: 0, failed: 0, expired: 0, closed: 0 };
-  for (const row of result.results || []) {
-    if (Object.hasOwn(counts, row.status)) counts[row.status] = Number(row.total) || 0;
+  if (!Array.isArray(result?.results)) throw new Error("invalid_panel_queue_stats");
+  for (const row of result.results) {
+    if (!row || !Object.hasOwn(counts, row.status)) {
+      throw new Error("invalid_panel_queue_stats_status");
+    }
+    const total = Number(row.total);
+    if (!Number.isSafeInteger(total) || total < 0) {
+      throw new Error("invalid_panel_queue_stats_count");
+    }
+    counts[row.status] = total;
   }
   return counts;
 }
