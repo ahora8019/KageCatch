@@ -498,3 +498,35 @@ test("recognition callback displays the live model and catalog gates", async () 
   assert.match(calls.at(-1).payload.text, /کاتالوگ: 14 هویت/);
   assert.match(calls.at(-1).payload.text, /تأیید انسانی/);
 });
+
+
+test("Telegram-accepted panel is quarantined when the fenced completion update changes no row", async () => {
+  const env = envWithDb();
+  const accepted = await enqueuePanelRequest(
+    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 765 }),
+    env,
+  );
+  const requestId = (await accepted.json()).request_id;
+  const originalPrepare = env.db.prepare.bind(env.db);
+  env.db.prepare = (sql) => {
+    if (sql.startsWith("UPDATE panel_requests SET status = 'completed'")) {
+      return { bind() { return this; }, async run() { return { meta: { changes: 0 } }; } };
+    }
+    return originalPrepare(sql);
+  };
+  let deliveries = 0;
+  const first = await processPanelQueue(env, async () => {
+    deliveries += 1;
+    return { message_id: 880 };
+  });
+  assert.equal(first.processed, 0);
+  assert.equal(deliveries, 1);
+  assert.equal(env.db.rows.get(requestId).status, "failed");
+  assert.equal(env.db.rows.get(requestId).last_error_code, "completion_persist_uncertain");
+  const second = await processPanelQueue(env, async () => {
+    deliveries += 1;
+    return { message_id: 881 };
+  });
+  assert.equal(second.processed, 0);
+  assert.equal(deliveries, 1);
+});
