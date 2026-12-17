@@ -29,7 +29,14 @@ class FakeD1 {
           return { meta: { changes: row ? 1 : 0 } };
         }
         if (sql.startsWith("UPDATE panel_requests SET status = ?, last_error_code")) {
-          const [status, request_id] = v; const row = db.rows.get(request_id); if (row) row.status = status;
+          const [status, errorOrRequestId, maybeRequestId] = v;
+          const request_id = maybeRequestId || errorOrRequestId;
+          const row = db.rows.get(request_id);
+          if (row) {
+            row.status = status;
+            if (maybeRequestId) row.last_error_code = errorOrRequestId;
+            else row.last_error_code = "telegram_delivery_failed";
+          }
           return { meta: { changes: row ? 1 : 0 } };
         }
         return { meta: { changes: 0 } };
