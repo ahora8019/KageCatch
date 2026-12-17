@@ -120,6 +120,7 @@ export async function processPanelQueue(env, sendTelegram) {
       "UPDATE panel_requests SET status = 'processing', attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'pending' AND expires_at > CURRENT_TIMESTAMP RETURNING request_id, owner_id, chat_id, source_message_id, attempts"
     ).bind(item.request_id).first();
     if (!row) continue;
+    let deliveryAccepted = false;
     try {
       const callback = (action) => "kp:" + row.request_id + ":" + action;
       let engineState = null;
@@ -135,15 +136,27 @@ export async function processPanelQueue(env, sendTelegram) {
       });
       const messageId = sent?.message_id;
       if (!Number.isSafeInteger(messageId) || messageId <= 0) throw new Error("invalid_telegram_message");
-      await env.KAGECATCH_DB.prepare(
+      deliveryAccepted = true;
+      const completion = await env.KAGECATCH_DB.prepare(
         "UPDATE panel_requests SET status = 'completed', panel_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'processing'"
       ).bind(messageId, row.request_id).run();
+      if (completion?.meta?.changes !== 1) throw new Error("completion_transition_uncertain");
       processed += 1;
-    } catch {
-      const nextStatus = row.attempts >= 3 ? "failed" : "pending";
+    } catch (error) {
+      // Once Telegram accepted the message, never put this request back into
+      // pending: a retry could create a duplicate panel. Quarantine it instead.
+      const nextStatus = deliveryAccepted ? "failed" : row.attempts >= 3 ? "failed" : "pending";
+      const errorCode = deliveryAccepted ? "completion_persist_uncertain" : "telegram_delivery_failed";
       await env.KAGECATCH_DB.prepare(
-        "UPDATE panel_requests SET status = ?, last_error_code = 'telegram_delivery_failed', updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'processing'"
-      ).bind(nextStatus, row.request_id).run();
+        "UPDATE panel_requests SET status = ?, last_error_code = ?, updated_at = CURRENT_TIMESTAMP WHERE request_id = ? AND status = 'processing'"
+      ).bind(nextStatus, errorCode, row.request_id).run();
+      if (deliveryAccepted) {
+        console.error(JSON.stringify({
+          event: "panel_queue_completion_uncertain",
+          request_id: row.request_id,
+          error_name: error?.name || "Error",
+        }));
+      }
     }
   }
   return { processed };
