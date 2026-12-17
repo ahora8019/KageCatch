@@ -70,6 +70,28 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
             "worker_id": "worker-a", "lease_generation": 7,
         })
 
+    async def test_renew_lease_rejects_malformed_lease_until_response(self):
+        for invalid in (True, "1794140060", None, float("nan"), float("inf"), -float("inf")):
+            async def handler(request, value=invalid):
+                return httpx.Response(200, json={"lease_until": value})
+
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                queue = D1JobQueue(BASE_URL, SECRET, client=client)
+                with self.subTest(value=invalid):
+                    with self.assertRaises(RuntimeError):
+                        await queue.renew_lease("c" * 32, "worker-a", lease_generation=7)
+
+    async def test_renew_lease_accepts_finite_numeric_timestamp(self):
+        async def handler(request):
+            return httpx.Response(200, json={"lease_until": 1794140060.5})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            queue = D1JobQueue(BASE_URL, SECRET, client=client)
+            self.assertEqual(
+                await queue.renew_lease("c" * 32, "worker-a", lease_generation=7),
+                1794140060.5,
+            )
+
     async def test_count_endpoints_reject_coercible_or_negative_values(self):
         methods = {
             "recover_expired": (lambda queue: queue.recover_expired(), "recovered"),
