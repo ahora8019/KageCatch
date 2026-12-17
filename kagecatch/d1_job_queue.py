@@ -74,7 +74,10 @@ class D1JobQueue:
             raise ValueError("lease_seconds must be between 1 and 3600")
         result = await self._request({"action":"renew", "job_id":job_id, "worker_id":worker_id,
                                       "lease_generation":lease_generation, "lease_seconds":lease_seconds})
-        return float(result["lease_until"])
+        lease_until = result.get("lease_until")
+        if isinstance(lease_until, bool) or not isinstance(lease_until, (int, float)) or not math.isfinite(float(lease_until)):
+            raise RuntimeError("D1 job queue returned an invalid lease_until timestamp")
+        return float(lease_until)
 
     async def fail(self, job_id: str, worker_id: str, *, lease_generation: int, retry_delay: float = 0) -> str:
         if isinstance(retry_delay,bool) or not isinstance(retry_delay,(int,float)) or not math.isfinite(float(retry_delay)) or retry_delay < 0:
