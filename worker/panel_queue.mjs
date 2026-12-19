@@ -103,7 +103,7 @@ export async function processPanelQueue(env, sendTelegram) {
   if (!env.KAGECATCH_DB || typeof sendTelegram !== "function") return { processed: 0 };
   // Recover claims abandoned by a Worker restart, while bounding retries.
   await env.KAGECATCH_DB.prepare(
-    "UPDATE panel_requests SET status = 'pending', updated_at = CURRENT_TIMESTAMP WHERE status = 'processing' AND updated_at < datetime('now', '-2 minutes') AND attempts < 3 AND last_error_code NOT IN ('completion_persist_uncertain', 'delivery_in_flight')"
+    "UPDATE panel_requests SET status = 'pending', updated_at = CURRENT_TIMESTAMP WHERE status = 'processing' AND updated_at < datetime('now', '-2 minutes') AND attempts < 3 AND (last_error_code IS NULL OR last_error_code NOT IN ('completion_persist_uncertain', 'delivery_in_flight'))"
   ).run();
   await env.KAGECATCH_DB.prepare(
     "UPDATE panel_requests SET status = 'failed', last_error_code = CASE WHEN last_error_code = 'completion_persist_uncertain' THEN last_error_code ELSE 'delivery_attempts_exhausted' END, updated_at = CURRENT_TIMESTAMP WHERE status = 'processing' AND updated_at < datetime('now', '-2 minutes') AND (attempts >= 3 OR last_error_code IN ('completion_persist_uncertain', 'delivery_in_flight'))"
