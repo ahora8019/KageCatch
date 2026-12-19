@@ -1657,6 +1657,40 @@ function createFakeJobQueueDatabase() {
   }; }};
 }
 
+test("D1 job queue rejects invalid lease generations before querying job state", async () => {
+  const { ConnectionLinkStore } = await import("./index.mjs");
+  const store = new ConnectionLinkStore(createDurableObjectState());
+  const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }) };
+  const db = createFakeJobQueueDatabase(), secret = "job-queue-core-secret-with-at-least-32-bytes";
+  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: db };
+  for (const action of ["complete", "dead_letter", "renew", "fail"]) {
+    for (const lease_generation of [0, -1, true, 1.5, "7", null]) {
+      const response = await worker.fetch(await makeSignedJobQueueRequest({
+        action, job_id: "a".repeat(32), worker_id: "worker-a", lease_generation,
+        ...(action === "renew" ? { lease_seconds: 60 } : {}),
+      }, secret), env);
+      assert.equal(response.status, 400, action + " must reject generation " + String(lease_generation));
+      assert.deepEqual(await response.json(), { error: "invalid_lease" });
+    }
+  }
+});
+
+test("D1 job queue rejects non-finite and out-of-range lease durations", async () => {
+  const { ConnectionLinkStore } = await import("./index.mjs");
+  const store = new ConnectionLinkStore(createDurableObjectState());
+  const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }) };
+  const db = createFakeJobQueueDatabase(), secret = "job-queue-core-secret-with-at-least-32-bytes";
+  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: db };
+  for (const lease_seconds of [0, -1, 3601, "60", null]) {
+    const response = await worker.fetch(await makeSignedJobQueueRequest({
+      action: "renew", job_id: "a".repeat(32), worker_id: "worker-a",
+      lease_generation: 1, lease_seconds,
+    }, secret), env);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "invalid_lease" });
+  }
+});
+
 test("D1 durable job queue authenticates enqueue and atomically claims a fenced lease", async () => {
   const { ConnectionLinkStore } = await import("./index.mjs");
   const store = new ConnectionLinkStore(createDurableObjectState());
