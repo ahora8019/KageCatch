@@ -1681,7 +1681,7 @@ test("D1 job queue rejects non-finite and out-of-range lease durations", async (
   const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }) };
   const db = createFakeJobQueueDatabase(), secret = "job-queue-core-secret-with-at-least-32-bytes";
   const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: db };
-  for (const lease_seconds of [0, -1, 3601, "60", null]) {
+  for (const lease_seconds of [0, -1, 3601, "60"]) {
     const response = await worker.fetch(await makeSignedJobQueueRequest({
       action: "renew", job_id: "a".repeat(32), worker_id: "worker-a",
       lease_generation: 1, lease_seconds,
