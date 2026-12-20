@@ -74,7 +74,7 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
         async def handler(request):
             self.fail("invalid lease generation must be rejected before making a request")
 
-        for method in ("complete", "dead_letter", "renew_lease"):
+        for method in ("complete", "dead_letter", "renew_lease", "fail"):
             for invalid in (True, False, 0, -1, 1.5, "7", None):
                 async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                     queue = D1JobQueue(BASE_URL, SECRET, client=client)
@@ -84,8 +84,10 @@ class D1JobQueueTests(unittest.IsolatedAsyncioTestCase):
                                 await queue.complete("c" * 32, "worker-a", lease_generation=invalid)
                             elif method == "dead_letter":
                                 await queue.dead_letter("c" * 32, "worker-a", lease_generation=invalid)
-                            else:
+                            elif method == "renew_lease":
                                 await queue.renew_lease("c" * 32, "worker-a", lease_generation=invalid)
+                            else:
+                                await queue.fail("c" * 32, "worker-a", lease_generation=invalid)
 
     async def test_renew_lease_rejects_malformed_lease_until_response(self):
         for invalid in (True, "1794140060", None, float("nan"), float("inf"), -float("inf")):
