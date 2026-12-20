@@ -87,6 +87,7 @@ class D1JobQueue:
         return float(lease_until)
 
     async def fail(self, job_id: str, worker_id: str, *, lease_generation: int, retry_delay: float = 0) -> str:
+        self._validate_lease_generation(lease_generation)
         if isinstance(retry_delay,bool) or not isinstance(retry_delay,(int,float)) or not math.isfinite(float(retry_delay)) or retry_delay < 0:
             raise ValueError("retry_delay must be a finite non-negative number")
         result = await self._request({"action":"fail", "job_id":job_id, "worker_id":worker_id,
