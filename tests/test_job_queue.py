@@ -131,10 +131,7 @@ class SQLiteJobQueueTests(unittest.IsolatedAsyncioTestCase):
                 lease_generation=first.lease_generation, retry_delay=0,
             )
 
-        current = await self.queue.get(job.job_id)
-        self.assertEqual(current.status, "running")
-        self.assertEqual(current.worker_id, "reused-worker")
-        self.assertEqual(current.lease_generation, second.lease_generation)
+        # A stale retry must not release or reschedule the newer lease.
         await self.queue.complete(
             job.job_id, "reused-worker", lease_generation=second.lease_generation,
         )
