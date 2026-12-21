@@ -116,6 +116,29 @@ class SQLiteJobQueueTests(unittest.IsolatedAsyncioTestCase):
         await self.queue.complete(job.job_id, "reused-worker", lease_generation=second.lease_generation)
 
 
+    async def test_stale_lease_generation_cannot_fail_reclaimed_job(self):
+        job = await self.queue.enqueue("spawn.recognize", {"spawn_id": 100}, max_attempts=3)
+        first = await self.queue.claim_next("reused-worker", lease_seconds=5)
+        self.now += 6
+        self.assertEqual(await self.queue.recover_expired(), 1)
+        second = await self.queue.claim_next("reused-worker", lease_seconds=5)
+        self.assertEqual(first.job_id, second.job_id)
+        self.assertGreater(second.lease_generation, first.lease_generation)
+
+        with self.assertRaises(PermissionError):
+            await self.queue.fail(
+                job.job_id, "reused-worker",
+                lease_generation=first.lease_generation, retry_delay=0,
+            )
+
+        current = await self.queue.get(job.job_id)
+        self.assertEqual(current.status, "running")
+        self.assertEqual(current.worker_id, "reused-worker")
+        self.assertEqual(current.lease_generation, second.lease_generation)
+        await self.queue.complete(
+            job.job_id, "reused-worker", lease_generation=second.lease_generation,
+        )
+
     async def test_idempotent_enqueue_is_safe_across_queue_instances(self):
         other = SQLiteJobQueue(str(self.path), clock=lambda: self.now)
         try:
