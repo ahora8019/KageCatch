@@ -1657,6 +1657,22 @@ function createFakeJobQueueDatabase() {
   }; }};
 }
 
+test("D1 queue rejects non-positive lease generations before querying ownership", async () => {
+  const { ConnectionLinkStore } = await import("./index.mjs");
+  const store = new ConnectionLinkStore(createDurableObjectState());
+  const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }) };
+  const db = createFakeJobQueueDatabase(), secret = "job-queue-core-secret-with-at-least-32-bytes";
+  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: db };
+  for (const lease_generation of [0, -1, 1.5, true, "1", null]) {
+    const response = await worker.fetch(await makeSignedJobQueueRequest({
+      action: "complete", job_id: "a".repeat(32), worker_id: "worker-a", lease_generation,
+    }, secret), env);
+    assert.equal(response.status, 400, String(lease_generation));
+    assert.deepEqual(await response.json(), { error: "invalid_lease" });
+  }
+  assert.equal(db.rows.size, 0);
+});
+
 test("D1 durable job queue authenticates enqueue and atomically claims a fenced lease", async () => {
   const { ConnectionLinkStore } = await import("./index.mjs");
   const store = new ConnectionLinkStore(createDurableObjectState());
