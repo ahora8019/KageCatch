@@ -36,3 +36,19 @@ test("queue lease token generation rejects malformed provider output", () => {
     /queue_lease_token_invalid/,
   );
 });
+
+test("queue lease token rejects non-canonical UUIDs before normalization", () => {
+  const invalidValues = [
+    "A1B2C3D4E5F6-4789-ABCD-0123456789EF",
+    "A1B2C3D4-E5F6-3789-ABCD-0123456789EF",
+    "A1B2C3D4-E5F6-4789-7BCD-0123456789EF",
+    null,
+    42,
+  ];
+  for (const value of invalidValues) {
+    assert.throws(
+      () => createQueueLeaseToken({ randomUUID: () => value }),
+      /queue_lease_token_invalid/,
+    );
+  }
+});
