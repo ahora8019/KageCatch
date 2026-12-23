@@ -11,9 +11,13 @@ export function createQueueLeaseToken(cryptoApi = globalThis.crypto) {
     throw new Error("queue_lease_token_crypto_unavailable");
   }
 
-  const token = cryptoApi.randomUUID().replaceAll("-", "");
-  if (!/^[a-f0-9]{32}$/i.test(token)) {
+  const uuid = cryptoApi.randomUUID();
+  // Web Crypto randomUUID() must return a canonical RFC 4122 version-4 UUID.
+  // Validate before normalization so malformed separators or UUID variants
+  // cannot be silently converted into apparently valid fencing tokens.
+  if (typeof uuid !== "string"
+    || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(uuid)) {
     throw new Error("queue_lease_token_invalid");
   }
-  return token.toLowerCase();
+  return uuid.replaceAll("-", "").toLowerCase();
 }
