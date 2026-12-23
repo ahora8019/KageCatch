@@ -81,6 +81,24 @@ class SQLiteJobQueueTests(unittest.IsolatedAsyncioTestCase):
                 await self.queue.fail(job.job_id, "worker", lease_generation=claimed.lease_generation, retry_delay=value)
             await self.queue.complete(job.job_id, "worker", lease_generation=claimed.lease_generation)
 
+    async def test_fail_rejects_invalid_lease_generations_before_transition(self):
+        job = await self.queue.enqueue("spawn.recognize", {"spawn_id": 150})
+        claim = await self.queue.claim_next("worker-a")
+        for generation in (True, False, 0, -1, 1.5, "1", None):
+            with self.subTest(lease_generation=generation):
+                with self.assertRaises(ValueError):
+                    await self.queue.fail(
+                        job.job_id, "worker-a", lease_generation=generation
+                    )
+        # Invalid fences must not consume the live lease or change job state.
+        self.assertEqual(await self.queue.pending_count(), 1)
+        self.assertEqual(
+            await self.queue.fail(
+                job.job_id, "worker-a", lease_generation=claim.lease_generation
+            ),
+            "queued",
+        )
+
     async def test_failure_retries_then_moves_to_dead_letter(self):
         job = await self.queue.enqueue("spawn.recognize", {"spawn_id": 15}, max_attempts=2)
         first = await self.queue.claim_next("worker-a", lease_seconds=30)
