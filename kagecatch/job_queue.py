@@ -276,6 +276,8 @@ class SQLiteJobQueue:
         lease_generation: int,
         retry_delay: float = 0,
     ) -> str:
+        if type(lease_generation) is not int or lease_generation < 1:
+            raise ValueError("lease_generation must be a positive integer")
         if (
             isinstance(retry_delay, bool) or not isinstance(retry_delay, (int, float))
             or not math.isfinite(float(retry_delay)) or retry_delay < 0
