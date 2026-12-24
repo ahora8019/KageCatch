@@ -1,4 +1,5 @@
 import { enqueuePanelRequestAndDispatch, processPanelQueue, handlePanelCallback } from "./panel_queue.mjs";
+import { ensureTelegramWebhook } from "./webhook_setup.mjs";
 import { claimInternalNonce, cleanupExpiredReplayNonces } from "./replay_nonce.mjs";
 import { handleCharacterRecognition } from "./character_recognition.mjs";
 import { buildLoginCodeKeyboard, maskLoginCode, parseLoginCodeCallback, validatePhoneNumber } from "./telegram_login_ui.mjs";
@@ -2157,6 +2158,11 @@ export default {
       if (typeof ctx?.waitUntil === "function") ctx.waitUntil(cleanup);
       else await cleanup;
     }
+    const webhook = await ensureTelegramWebhook({
+      env,
+      telegramApi: (method, payload) => telegramApi(env, method, payload),
+    });
+    console.log(JSON.stringify({ event: "telegram_webhook_reconcile", status: webhook.status, stage: webhook.stage ?? null }));
     return keepRenderCoreWarm(env, controller);
   },
   async fetch(request, env, ctx) {
