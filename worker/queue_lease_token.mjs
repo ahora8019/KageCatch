@@ -6,6 +6,11 @@
  * owner-conditional D1 mutation. Claim wiring remains gated on the shared
  * Job/Safety contract.
  */
+/** Validate the normalized token shape before it is accepted at a persistence boundary. */
+export function isQueueLeaseToken(value) {
+  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+}
+
 export function createQueueLeaseToken(cryptoApi = globalThis.crypto) {
   if (!cryptoApi || typeof cryptoApi.randomUUID !== "function") {
     throw new Error("queue_lease_token_crypto_unavailable");
