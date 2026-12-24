@@ -27,6 +27,9 @@ class FakeClient:
     async def is_user_authorized(self):
         return self.authorized
 
+    async def get_me(self):
+        return type("TelegramUser", (), {"id": self.telegram_user_id})()
+
     async def disconnect(self):
         self.disconnected = True
 
@@ -37,7 +40,9 @@ class SessionAutoReconnectTests(unittest.IsolatedAsyncioTestCase):
         manager = FakeSessionManager(["1001", "1002"])
         runtime = SessionRuntime(
             session_manager=manager,
-            client_factory=lambda session: clients.setdefault(session, FakeClient()),
+            client_factory=lambda session: clients.setdefault(
+                session, FakeClient(telegram_user_id=int(session.rsplit("-", 1)[-1]))
+            ),
         )
 
         result = await runtime.restore_saved_sessions()
@@ -53,7 +58,10 @@ class SessionAutoReconnectTests(unittest.IsolatedAsyncioTestCase):
         runtime = SessionRuntime(
             session_manager=manager,
             client_factory=lambda session: clients.setdefault(
-                session, FakeClient(authorized=session != "session-1001")
+                session, FakeClient(
+                    authorized=session != "session-1001",
+                    telegram_user_id=int(session.rsplit("-", 1)[-1]),
+                )
             ),
         )
 
