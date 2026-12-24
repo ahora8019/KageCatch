@@ -2015,3 +2015,32 @@ test("Self-User review menu lists only the configured owner queue and records ap
   assert.ok(calls.some((call) => call.method === "editMessageText" && /همهٔ موارد فعلی بررسی شدند/.test(call.payload.text)));
   assert.equal(calls.some((call) => call.method === "sendMessage"), false);
 });
+
+
+test("D1 queue rejects non-positive lease generations before ownership transitions", async () => {
+  const { ConnectionLinkStore } = await import("./index.mjs");
+  const store = new ConnectionLinkStore(createDurableObjectState());
+  const binding = { idFromName: () => "connection-links-v1", get: () => ({ fetch: (input, init) => store.fetch(new Request(input, init)) }) };
+  const db = createFakeJobQueueDatabase(), secret = "job-queue-core-secret-with-at-least-32-bytes";
+  const env = { CORE_API_SECRET: secret, CONNECT_LINKS: binding, KAGECATCH_DB: db };
+  const created = await worker.fetch(await makeSignedJobQueueRequest({ action:"enqueue", job_type:"spawn.recognize", payload:{spawn_id:91} },secret),env);
+  assert.equal(created.status,201);
+  const job = (await created.json()).job;
+  const claimed = await worker.fetch(await makeSignedJobQueueRequest({ action:"claim", worker_id:"worker-a", lease_seconds:60 },secret),env);
+  assert.equal(claimed.status,200);
+  const lease = (await claimed.json()).job;
+  const invalidGenerations = [0, -1, true, 1.5, "1", null];
+  for (const action of ["complete", "dead_letter", "renew", "fail"]) {
+    for (const lease_generation of invalidGenerations) {
+      const response = await worker.fetch(await makeSignedJobQueueRequest({
+        action, job_id:job.job_id, worker_id:"worker-a", lease_generation,
+        lease_seconds:60, retry_delay:0,
+      },secret),env);
+      assert.equal(response.status,400, action + " must reject generation " + String(lease_generation));
+    }
+  }
+  const row = db.rows.get(job.job_id);
+  assert.equal(row.status,"running");
+  assert.equal(row.lease_generation,lease.lease_generation);
+  assert.equal(row.worker_id,"worker-a");
+});
