@@ -16,8 +16,9 @@ class FakeSessionManager:
 
 
 class FakeClient:
-    def __init__(self, authorized=True):
+    def __init__(self, authorized=True, telegram_user_id=1001):
         self.authorized = authorized
+        self.telegram_user_id = telegram_user_id
         self.connected = False
         self.disconnected = False
 
