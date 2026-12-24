@@ -11,7 +11,7 @@ class CatchAdapterConfigTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 build_catch_command(source, "Sakura")
 
-    def test_senpai_remains_registered_but_frozen(self):
+    def test_senpai_remains_registered_but_disabled_pending_verifier_approval(self):
         self.assertIn("senpai_catcher", TARGETS)
         self.assertFalse(TARGETS["senpai_catcher"].enabled)
         with self.assertRaises(RuntimeError):

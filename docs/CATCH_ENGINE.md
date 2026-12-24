@@ -6,7 +6,7 @@
 
 | Source ID | Target bot | Media | Command | Initial state |
 |---|---|---|---|---|
-| senpai_catcher | SenpaiCatcherBot | video | /pick | Frozen |
+| senpai_catcher | SenpaiCatcherBot | video | /pick | Registered, disabled pending verifier and command approval |
 | henta_catcher | HentaCatcherBot | image | /catch | Registered, disabled |
 | character_catcher | Character_Catcher_Bot | image | /catch | Registered, disabled |
 

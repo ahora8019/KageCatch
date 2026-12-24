@@ -19,7 +19,7 @@ TARGETS: dict[str, CatchTarget] = {
         username="SenpaiCatcherBot",
         command="/pick",
         media_kind="video",
-        enabled=False,  # Frozen/unavailable; retained in the architecture.
+        enabled=False,  # Development resumed; dispatch remains gated on verifier and command approval.
     ),
     "henta_catcher": CatchTarget(
         source="henta_catcher",
