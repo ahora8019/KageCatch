@@ -92,6 +92,26 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(clients[0].disconnected)
         self.assertIsNone(await runtime.get_client("user-a"))
 
+    async def test_rejects_saved_session_owned_by_another_telegram_account(self):
+        manager = FakeSessionManager({"12345": "misbound-session"})
+        clients = []
+
+        def factory(session):
+            client = FakeClient(telegram_user_id=99999)
+            clients.append(client)
+            return client
+
+        runtime = SessionRuntime(
+            session_manager=manager,
+            client_factory=factory,
+        )
+
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            await runtime.connect_user("12345")
+
+        self.assertTrue(clients[0].disconnected)
+        self.assertIsNone(await runtime.get_client("12345"))
+
     async def test_users_receive_isolated_clients(self):
         manager = FakeSessionManager({"user-a": "session-a", "user-b": "session-b"})
         runtime = SessionRuntime(
