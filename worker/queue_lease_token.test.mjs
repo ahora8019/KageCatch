@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createQueueLeaseToken } from "./queue_lease_token.mjs";
+import { createQueueLeaseToken, isQueueLeaseToken } from "./queue_lease_token.mjs";
 
 test("queue lease token is a normalized 128-bit opaque UUID value", () => {
   const token = createQueueLeaseToken({
@@ -50,5 +50,12 @@ test("queue lease token rejects non-canonical UUIDs before normalization", () =>
       () => createQueueLeaseToken({ randomUUID: () => value }),
       /queue_lease_token_invalid/,
     );
+  }
+});
+
+test("persisted lease token shape guard accepts only normalized lowercase tokens", () => {
+  assert.equal(isQueueLeaseToken("a1b2c3d4e5f64789abcd0123456789ef"), true);
+  for (const value of [null, 42, "A1B2C3D4E5F64789ABCD0123456789EF", "a1b2", "a1b2c3d4-e5f6-4789-abcd-0123456789ef", "g".repeat(32)]) {
+    assert.equal(isQueueLeaseToken(value), false);
   }
 });
