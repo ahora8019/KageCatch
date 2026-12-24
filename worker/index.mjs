@@ -2162,8 +2162,8 @@ export default {
       env,
       telegramApi: (method, payload) => telegramApi(env, method, payload),
     });
-    const keepalive = await keepRenderCoreWarm(env, controller);
-    return { webhook, keepalive };
+    console.log(JSON.stringify({ event: "telegram_webhook_reconcile", status: webhook.status, stage: webhook.stage ?? null }));
+    return keepRenderCoreWarm(env, controller);
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
