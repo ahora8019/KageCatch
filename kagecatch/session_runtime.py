@@ -77,18 +77,21 @@ class SessionRuntime:
                 await client.connect()
                 if not await client.is_user_authorized():
                     raise PermissionError("stored Telegram session is no longer authorized")
-                if self._allowed_user_ids is not None:
-                    get_me = getattr(client, "get_me", None)
-                    if not callable(get_me):
-                        raise PermissionError(
-                            "stored Telegram session identity cannot be verified"
-                        )
-                    account = await get_me()
-                    account_id = getattr(account, "id", None)
-                    if type(account_id) is not int or account_id != int(user_id):
-                        raise PermissionError(
-                            "stored Telegram account does not match the Self-User identity"
-                        )
+                if not re.fullmatch(r"[1-9][0-9]{0,15}", user_id) or int(user_id) > (2**52 - 1):
+                    raise PermissionError(
+                        "stored Telegram session owner must be a canonical Telegram user ID"
+                    )
+                get_me = getattr(client, "get_me", None)
+                if not callable(get_me):
+                    raise PermissionError(
+                        "stored Telegram session identity cannot be verified"
+                    )
+                account = await get_me()
+                account_id = getattr(account, "id", None)
+                if type(account_id) is not int or account_id != int(user_id):
+                    raise PermissionError(
+                        "stored Telegram account does not match the session owner identity"
+                    )
                 if self._handler_registrar is not None:
                     await self._handler_registrar(client, user_id)
             except Exception:

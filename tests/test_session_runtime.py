@@ -38,7 +38,7 @@ class FakeSessionManager:
 
 class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_connects_only_with_saved_authorized_session(self):
-        manager = FakeSessionManager({"user-a": "encrypted-session-a"})
+        manager = FakeSessionManager({"12345": "encrypted-session-a"})
         clients = []
 
         def factory(session):
@@ -47,10 +47,10 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             return client
 
         runtime = SessionRuntime(session_manager=manager, client_factory=factory)
-        client = await runtime.connect_user("user-a")
+        client = await runtime.connect_user("12345")
 
         self.assertTrue(client.connected)
-        self.assertIs(await runtime.get_client("user-a"), client)
+        self.assertIs(await runtime.get_client("12345"), client)
         self.assertEqual(clients[0][0], "encrypted-session-a")
 
     async def test_registers_telegram_handlers_after_authorized_connection(self):
@@ -60,13 +60,13 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             registered.append((client, user_id))
 
         runtime = SessionRuntime(
-            session_manager=FakeSessionManager({"user-a": "session-a"}),
+            session_manager=FakeSessionManager({"12345": "session-a"}),
             client_factory=lambda session: FakeClient(),
             handler_registrar=register,
         )
-        client = await runtime.connect_user("user-a")
+        client = await runtime.connect_user("12345")
 
-        self.assertEqual(registered, [(client, "user-a")])
+        self.assertEqual(registered, [(client, "12345")])
 
     async def test_does_not_connect_user_without_saved_session(self):
         runtime = SessionRuntime(
@@ -74,10 +74,10 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             client_factory=lambda session: FakeClient(),
         )
         with self.assertRaises(LookupError):
-            await runtime.connect_user("unknown-user")
+            await runtime.connect_user("54321")
 
     async def test_unauthorized_session_is_disconnected_and_not_cached(self):
-        manager = FakeSessionManager({"user-a": "revoked-session"})
+        manager = FakeSessionManager({"12345": "revoked-session"})
         clients = []
 
         def factory(session):
@@ -87,60 +87,80 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         runtime = SessionRuntime(session_manager=manager, client_factory=factory)
         with self.assertRaises(PermissionError):
-            await runtime.connect_user("user-a")
+            await runtime.connect_user("12345")
 
         self.assertTrue(clients[0].disconnected)
-        self.assertIsNone(await runtime.get_client("user-a"))
+        self.assertIsNone(await runtime.get_client("12345"))
 
-    async def test_users_receive_isolated_clients(self):
-        manager = FakeSessionManager({"user-a": "session-a", "user-b": "session-b"})
+    async def test_rejects_saved_session_owned_by_another_telegram_account(self):
+        manager = FakeSessionManager({"12345": "misbound-session"})
+        clients = []
+
+        def factory(session):
+            client = FakeClient(telegram_user_id=99999)
+            clients.append(client)
+            return client
+
         runtime = SessionRuntime(
             session_manager=manager,
-            client_factory=lambda session: FakeClient(),
+            client_factory=factory,
         )
-        client_a = await runtime.connect_user("user-a")
-        client_b = await runtime.connect_user("user-b")
+
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            await runtime.connect_user("12345")
+
+        self.assertTrue(clients[0].disconnected)
+        self.assertIsNone(await runtime.get_client("12345"))
+
+    async def test_users_receive_isolated_clients(self):
+        manager = FakeSessionManager({"12345": "session-a", "67890": "session-b"})
+        runtime = SessionRuntime(
+            session_manager=manager,
+            client_factory=lambda session: FakeClient(telegram_user_id=12345 if session == "session-a" else 67890),
+        )
+        client_a = await runtime.connect_user("12345")
+        client_b = await runtime.connect_user("67890")
         self.assertIsNot(client_a, client_b)
 
     async def test_revoke_disconnects_and_removes_saved_session(self):
-        manager = FakeSessionManager({"user-a": "session-a"})
+        manager = FakeSessionManager({"12345": "session-a"})
         runtime = SessionRuntime(
             session_manager=manager,
             client_factory=lambda session: FakeClient(),
         )
-        client = await runtime.connect_user("user-a")
-        await runtime.revoke_user("user-a")
+        client = await runtime.connect_user("12345")
+        await runtime.revoke_user("12345")
 
         self.assertTrue(client.disconnected)
-        self.assertEqual(manager.revoked, ["user-a"])
-        self.assertIsNone(await runtime.get_client("user-a"))
+        self.assertEqual(manager.revoked, ["12345"])
+        self.assertIsNone(await runtime.get_client("12345"))
 
     async def test_active_user_count_tracks_connected_clients(self):
         runtime = SessionRuntime(
-            session_manager=FakeSessionManager({"user-a": "session-a", "user-b": "session-b"}),
-            client_factory=lambda session: FakeClient(),
+            session_manager=FakeSessionManager({"12345": "session-a", "67890": "session-b"}),
+            client_factory=lambda session: FakeClient(telegram_user_id=12345 if session == "session-a" else 67890),
         )
         self.assertEqual(runtime.active_user_count, 0)
-        await runtime.connect_user("user-a")
-        await runtime.connect_user("user-b")
+        await runtime.connect_user("12345")
+        await runtime.connect_user("67890")
         self.assertEqual(runtime.active_user_count, 2)
-        await runtime.disconnect_user("user-a")
+        await runtime.disconnect_user("12345")
         self.assertEqual(runtime.active_user_count, 1)
 
     async def test_repeated_connect_reuses_same_client(self):
         calls = []
         runtime = SessionRuntime(
-            session_manager=FakeSessionManager({"user-a": "session-a"}),
+            session_manager=FakeSessionManager({"12345": "session-a"}),
             client_factory=lambda session: calls.append(session) or FakeClient(),
         )
-        first = await runtime.connect_user("user-a")
-        second = await runtime.connect_user("user-a")
+        first = await runtime.connect_user("12345")
+        second = await runtime.connect_user("12345")
         self.assertIs(first, second)
         self.assertEqual(calls, ["session-a"])
 
 
     async def test_reconnect_all_restores_saved_sessions_and_reports_counts(self):
-        manager = FakeSessionManager({"user-a": "session-a", "user-b": "session-b"})
+        manager = FakeSessionManager({"12345": "session-a", "67890": "session-b"})
         async def list_user_ids():
             return list(manager.sessions)
         manager.list_user_ids = list_user_ids
@@ -191,20 +211,20 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         client = FailOnceClient()
         runtime = SessionRuntime(
-            session_manager=FakeSessionManager({"user-a": "session-a"}),
+            session_manager=FakeSessionManager({"12345": "session-a"}),
             client_factory=lambda session: client,
         )
-        await runtime.connect_user("user-a")
+        await runtime.connect_user("12345")
 
         with self.assertRaises(OSError):
-            await runtime.disconnect_user("user-a")
+            await runtime.disconnect_user("12345")
 
-        self.assertIs(await runtime.get_client("user-a"), client)
+        self.assertIs(await runtime.get_client("12345"), client)
         self.assertEqual(runtime.active_user_count, 1)
 
-        await runtime.disconnect_user("user-a")
+        await runtime.disconnect_user("12345")
 
-        self.assertIsNone(await runtime.get_client("user-a"))
+        self.assertIsNone(await runtime.get_client("12345"))
         self.assertEqual(runtime.active_user_count, 0)
 
     async def test_self_user_runtime_rejects_other_accounts_before_loading_sessions(self):
@@ -297,27 +317,27 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     raise OSError("telegram disconnect failed")
                 await super().disconnect()
 
-        manager = FakeSessionManager({"user-a": "session-a"})
+        manager = FakeSessionManager({"12345": "session-a"})
         client = FailOnceClient()
         runtime = SessionRuntime(
             session_manager=manager,
             client_factory=lambda session: client,
         )
-        await runtime.connect_user("user-a")
+        await runtime.connect_user("12345")
 
         with self.assertRaises(OSError):
-            await runtime.revoke_user("user-a")
+            await runtime.revoke_user("12345")
 
-        self.assertIn("user-a", manager.sessions)
+        self.assertIn("12345", manager.sessions)
         self.assertEqual(manager.revoked, [])
-        self.assertIs(await runtime.get_client("user-a"), client)
+        self.assertIs(await runtime.get_client("12345"), client)
         self.assertEqual(runtime.active_user_count, 1)
 
-        await runtime.revoke_user("user-a")
+        await runtime.revoke_user("12345")
 
-        self.assertNotIn("user-a", manager.sessions)
-        self.assertEqual(manager.revoked, ["user-a"])
-        self.assertIsNone(await runtime.get_client("user-a"))
+        self.assertNotIn("12345", manager.sessions)
+        self.assertEqual(manager.revoked, ["12345"])
+        self.assertIsNone(await runtime.get_client("12345"))
         self.assertEqual(runtime.active_user_count, 0)
 
 if __name__ == "__main__":
