@@ -74,7 +74,7 @@ class SessionRuntimeTests(unittest.IsolatedAsyncioTestCase):
             client_factory=lambda session: FakeClient(),
         )
         with self.assertRaises(LookupError):
-            await runtime.connect_user("unknown-user")
+            await runtime.connect_user("54321")
 
     async def test_unauthorized_session_is_disconnected_and_not_cached(self):
         manager = FakeSessionManager({"12345": "revoked-session"})
