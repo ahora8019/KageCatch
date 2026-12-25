@@ -13,8 +13,11 @@ test("public health endpoint does not disclose bot identity, Telegram errors, qu
         if (sql.includes("sqlite_master")) {
           return { all: async () => ({ results: [
             { name: "d1_migrations" },
-            { name: "telegram_sessions_private" },
+            { name: "telegram_bot_safety" },
+            { name: "telegram_bot_chat_pacing" },
+            { name: "telegram_bot_chat_circuit_breaker" },
             { name: "internal_request_nonces" },
+            { name: "telegram_sessions_private" },
           ] }) };
         }
         if (sql.includes("d1_migrations")) {
