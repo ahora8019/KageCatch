@@ -612,66 +612,71 @@ async function manualWebhookSetup(request, env) {
 async function health(env) {
   const configured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_WEBHOOK_SECRET);
   if (!configured) {
-    return json({ service: "KageCatch Control", status: "degraded", webhook_auth: Boolean(env.TELEGRAM_WEBHOOK_SECRET), version: VERSION }, 503);
+    return json({
+      service: "KageCatch Control",
+      status: "degraded",
+      webhook_auth: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+    }, 503);
   }
+
   try {
     const corePromise = env.CORE_API_URL && env.CORE_API_SECRET
       ? coreRequest(env, "GET", "/readyz")
       : Promise.resolve({ status: 503, data: { status: "not_connected" } });
     const d1Promise = (async () => {
       try {
-        if (!env.KAGECATCH_DB) return null;
+        if (!env.KAGECATCH_DB) return "unavailable";
         const tableResult = await env.KAGECATCH_DB.prepare(
           "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
         ).all();
         const tableNames = Array.isArray(tableResult?.results)
           ? tableResult.results.map((row) => String(row.name))
           : [];
-        let migrationNames = null;
-        if (tableNames.includes("d1_migrations")) {
-          const migration = await env.KAGECATCH_DB.prepare(
-            "SELECT name FROM d1_migrations ORDER BY id"
-          ).all();
-          migrationNames = Array.isArray(migration?.results)
-            ? migration.results.map((row) => String(row.name))
-            : [];
-        }
-        return { tableNames, migrationNames };
+        const requiredTables = [
+          "telegram_bot_safety",
+          "telegram_bot_chat_pacing",
+          "telegram_bot_chat_circuit_breaker",
+          "internal_request_nonces",
+        ];
+        return requiredTables.every((name) => tableNames.includes(name))
+          ? "ready"
+          : "schema_incomplete";
       } catch {
-        return null;
+        return "unavailable";
       }
     })();
-    const [webhook, bot, core, d1] = await Promise.all([
+
+    const [webhook, core, d1Storage] = await Promise.all([
       telegramApi(env, "getWebhookInfo"),
-      telegramApi(env, "getMe"),
       corePromise,
       d1Promise,
     ]);
-    const requiredD1Tables = ["telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "internal_request_nonces"];
-    const d1RequiredTables = d1 ? requiredD1Tables.filter((name) => d1.tableNames.includes(name)).length : null;
-    const expectedUrl = new URL(WEBHOOK_PATH, "https://kagecatch-control.ahora-project.workers.dev").toString();
+    const expectedUrl = new URL(
+      WEBHOOK_PATH,
+      "https://kagecatch-control.ahora-project.workers.dev",
+    ).toString();
+    const webhookReady = webhook.url === expectedUrl;
+
+    // This endpoint is public. Return coarse service state only; bot identity,
+    // Telegram diagnostics, queue depth, D1 schema and migration metadata stay private.
     return json({
       service: "KageCatch Control",
-      status: webhook.url === expectedUrl ? "webhook_ready" : "degraded",
-      telegram_webhook: webhook.url === expectedUrl ? "configured" : "misconfigured",
+      status: webhookReady ? "webhook_ready" : "degraded",
+      telegram_webhook: webhookReady ? "configured" : "misconfigured",
       webhook_auth: "enabled",
-      bot: { id: bot.id, username: bot.username, first_name: bot.first_name },
-      pending_updates: webhook.pending_update_count ?? 0,
-      last_telegram_error: webhook.last_error_message ?? null,
-      last_telegram_error_at: Number.isSafeInteger(webhook.last_error_date)
-        ? new Date(webhook.last_error_date * 1000).toISOString()
-        : null,
-      d1_storage: d1RequiredTables === requiredD1Tables.length ? "ready" : d1RequiredTables === null ? "unavailable" : "schema_incomplete",
-      d1_required_tables: d1RequiredTables,
-      d1_tables: d1?.tableNames ?? [],
-      d1_migration_count: d1?.migrationNames?.length ?? null,
-      d1_latest_migration: d1?.migrationNames?.at(-1) ?? null,
-      d1_migration_names: d1?.migrationNames ?? null,
-      python_core: core.status === 200 && core.data?.status === "ready" ? "connected" : core.status === 503 && core.data?.status === "degraded" ? "degraded" : "unreachable",
-      version: VERSION,
+      d1_storage: d1Storage,
+      python_core: core.status === 200 && core.data?.status === "ready"
+        ? "connected"
+        : core.status === 503 && core.data?.status === "degraded"
+          ? "degraded"
+          : "unreachable",
     });
   } catch {
-    return json({ service: "KageCatch Control", status: "degraded", webhook_auth: "enabled", version: VERSION }, 503);
+    return json({
+      service: "KageCatch Control",
+      status: "degraded",
+      webhook_auth: "enabled",
+    }, 503);
   }
 }
 
