@@ -65,9 +65,18 @@ class CoreSecretRotationTests(unittest.TestCase):
                 )
         self.assertEqual(response.status_code, 401)
 
+    def test_short_previous_secret_fails_closed_at_startup(self):
+        with patch.dict(os.environ, {"KAGECATCH_CORE_SECRET_PREVIOUS": "too-short"}):
+            with self.assertRaisesRegex(ValueError, "KAGECATCH_CORE_SECRET_PREVIOUS"):
+                create_app(
+                    core_secret=CURRENT_SECRET,
+                    runtime=object(),
+                    session_manager=object(),
+                    nonce_store=InMemoryNonceStore(),
+                )
+
     def test_previous_secret_is_not_accepted_when_not_configured(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("KAGECATCH_CORE_SECRET_PREVIOUS", None)
+        with patch.dict(os.environ, {"KAGECATCH_CORE_SECRET_PREVIOUS": ""}):
             with self.make_client() as client:
                 response = client.get(
                     "/v1/health",
