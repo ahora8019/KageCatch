@@ -513,27 +513,18 @@ test("health distinguishes a reachable but unconfigured Python Core from an unre
   assert.equal(response.status, 200);
   const health = await response.json();
   assert.equal(health.status, "webhook_ready");
+  assert.equal(health.telegram_webhook, "configured");
+  assert.equal(health.webhook_auth, "enabled");
   assert.equal(health.python_core, "degraded");
-  assert.equal(health.last_telegram_error_at, new Date(1794572719 * 1000).toISOString());
   assert.equal(health.d1_storage, "ready");
-  assert.equal(health.d1_required_tables, 4);
-  assert.deepEqual(health.d1_tables, ["d1_migrations", "telegram_bot_safety", "telegram_bot_chat_pacing", "telegram_bot_chat_circuit_breaker", "panel_requests", "internal_request_nonces"]);
-  assert.equal(health.d1_migration_count, 11);
-  assert.equal(health.d1_latest_migration, "0011_worker_replay_nonces.sql");
-  assert.deepEqual(health.d1_migration_names, [
-    "0001_telegram_sessions.sql",
-    "0002_telegram_auth_challenges.sql",
-    "0003_manual_review_items.sql",
-    "0004_panel_requests.sql",
-    "0005_telegram_bot_safety.sql",
-    "0006_manual_review_spawn_context.sql",
-    "0007_telegram_bot_chat_pacing.sql",
-    "0008_telegram_bot_chat_circuit_breaker.sql",
-    "0009_durable_job_queue.sql",
-    "0010_d1_catch_admission.sql",
-    "0011_worker_replay_nonces.sql",
-  ]);
-  assert.equal(calls.length, 3);
+  for (const field of [
+    "bot", "pending_updates", "last_telegram_error", "last_telegram_error_at",
+    "d1_required_tables", "d1_tables", "d1_migration_count",
+    "d1_latest_migration", "d1_migration_names", "version",
+  ]) {
+    assert.equal(Object.hasOwn(health, field), false, "public health exposed " + field);
+  }
+  assert.equal(calls.length, 2);
 });
 
 
