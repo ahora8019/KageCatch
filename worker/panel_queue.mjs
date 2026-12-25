@@ -1,3 +1,4 @@
+import { getCoreSecrets, signCoreHmac, verifyCoreHmac } from "./core_secrets.mjs";
 import { claimInternalNonce } from "./replay_nonce.mjs";
 
 const QUEUE_PATH = "/internal/panel-requests";
@@ -27,7 +28,7 @@ function validPayload(payload) {
 }
 
 async function verifySignedRequest(request, env, rawBody) {
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return 503;
+  if (!getCoreSecrets(env)) return 503;
   const timestampRaw = request.headers.get("X-KageCatch-Timestamp") || "";
   const nonce = request.headers.get("X-KageCatch-Nonce") || "";
   const supplied = request.headers.get("X-KageCatch-Signature") || "";
@@ -36,12 +37,7 @@ async function verifySignedRequest(request, env, rawBody) {
   const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", rawBody)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const path = new URL(request.url).pathname;
   const signingText = [timestampRaw, nonce, request.method, path, bodyHash].join("\n");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CORE_API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const expectedBytes = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signingText)));
-  const expected = Array.from(expectedBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  let difference = expected.length ^ supplied.length;
-  for (let i = 0; i < expected.length; i += 1) difference |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
-  if (difference !== 0) return 401;
+  if (!await verifyCoreHmac(signingText, supplied, env)) return 401;
   try {
     const claimed = await claimInternalNonce(env, nonce);
     if (!claimed) return 409;
@@ -156,7 +152,7 @@ export function parsePanelCallback(data) {
 }
 
 async function requestCore(env, method, path, payload) {
-  if (!env.CORE_API_URL || !env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) {
+  if (!env.CORE_API_URL || !getCoreSecrets(env)) {
     throw new Error("core_api_not_configured");
   }
   const body = payload === undefined ? "" : JSON.stringify(payload);
@@ -164,9 +160,7 @@ async function requestCore(env, method, path, payload) {
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body))), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const signingText = [timestamp, nonce, method, path, bodyHash].join("\n");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CORE_API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signatureBytes = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signingText)));
-  const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const signature = await signCoreHmac(signingText, env);
   const fetcher = env.CORE_API_FETCH || fetch;
   const response = await fetcher(env.CORE_API_URL.replace(/\/$/, "") + path, {
     method,

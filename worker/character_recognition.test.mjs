@@ -27,14 +27,14 @@ function createReplayDb() {
   };
 }
 
-function signedRequest(payload, nonce = "character-recognition-nonce-01") {
+function signedRequest(payload, nonce = "character-recognition-nonce-01", secret = SECRET) {
   const body = JSON.stringify(payload);
   const timestamp = String(Math.floor(Date.now() / 1000));
   const bodyHash = createHash("sha256").update(body).digest("hex");
   const signingText = [
     timestamp, nonce, "POST", "/internal/character-recognition", bodyHash,
   ].join("\n");
-  const signature = createHmac("sha256", SECRET).update(signingText).digest("hex");
+  const signature = createHmac("sha256", secret).update(signingText).digest("hex");
   return new Request("https://kagecatch-control.ahora-project.workers.dev/internal/character-recognition", {
     method: "POST",
     headers: {
@@ -99,6 +99,24 @@ test("internal character recognition rejects replayed signed requests", async ()
   const duplicate = await worker.fetch(makeRequest(), env, {});
   assert.equal(duplicate.status, 409);
   assert.deepEqual(await duplicate.json(), { error: "request_replayed" });
+  assert.equal(inferenceCalls, 1);
+});
+
+test("internal character recognition accepts signatures made with the previous Core key during rotation", async () => {
+  const previous = "previous-character-worker-secret-with-32-bytes";
+  let inferenceCalls = 0;
+  const env = {
+    CORE_API_SECRET: SECRET,
+    CORE_API_SECRET_PREVIOUS: previous,
+    KAGECATCH_DB: createReplayDb(),
+    AI: { async run() { inferenceCalls += 1; return { response: JSON.stringify({ character_name: "Sakura Haruno" }) }; } },
+  };
+  const response = await worker.fetch(
+    signedRequest({ image_base64: "aGVsbG8gd29ybGQ=", media_type: "image/jpeg" }, "previous-character-key-nonce-01", previous),
+    env,
+    {},
+  );
+  assert.equal(response.status, 200);
   assert.equal(inferenceCalls, 1);
 });
 
