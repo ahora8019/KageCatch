@@ -249,9 +249,15 @@ def create_app(
     )
     self_user_id = _validate_self_user_telegram_id(configured_self_user_id)
     secret = core_secret if core_secret is not None else os.getenv("KAGECATCH_CORE_SECRET", "")
+    previous_secret = os.getenv("KAGECATCH_CORE_SECRET_PREVIOUS", "")
     logging.getLogger("kagecatch.core").info("Core configuration presence: %s", _configuration_presence(secret, self_user_id))
     if secret and len(secret.encode("utf-8")) < 32:
         raise ValueError("KAGECATCH_CORE_SECRET must contain at least 32 bytes")
+    if previous_secret and len(previous_secret.encode("utf-8")) < 32:
+        raise ValueError("KAGECATCH_CORE_SECRET_PREVIOUS must contain at least 32 bytes")
+    verification_secrets = tuple(dict.fromkeys(
+        candidate for candidate in (secret, previous_secret) if candidate
+    ))
 
     if runtime is None and session_manager is None:
         configured_manager, configured_runtime, configured_auth_flow = _configured_runtime(
@@ -320,8 +326,15 @@ def create_app(
             raise HTTPException(status_code=413, detail="request_too_large")
         body_hash = hashlib.sha256(body).hexdigest()
         signing_text = f"{timestamp}\n{nonce}\n{request.method.upper()}\n{request.url.path}\n{body_hash}"
-        expected = hmac.new(secret.encode("utf-8"), signing_text.encode("utf-8"), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, supplied):
+        signature_valid = False
+        for candidate in verification_secrets:
+            expected = hmac.new(
+                candidate.encode("utf-8"),
+                signing_text.encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            signature_valid = hmac.compare_digest(expected, supplied) | signature_valid
+        if not signature_valid:
             raise HTTPException(status_code=401, detail="invalid_signature")
         account_match = re.match(
             r"^/v1/accounts/([0-9]+)(?:/|$)", request.url.path
