@@ -32,6 +32,7 @@ class CoreSecretRotationTests(unittest.TestCase):
         app = create_app(
             core_secret=CURRENT_SECRET,
             runtime=object(),
+            session_manager=object(),
             nonce_store=InMemoryNonceStore(),
         )
         return TestClient(app)
