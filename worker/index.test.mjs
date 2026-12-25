@@ -657,6 +657,32 @@ function createFakeD1SessionDatabase() {
   };
 }
 
+test("internal session store accepts signatures made with the previous Core key during rotation", async () => {
+  const previous = "previous-core-worker-secret-with-32-bytes";
+  const current = "current-core-worker-secret-with-32-bytes";
+  const DB = createFakeD1SessionDatabase();
+  const env = { CORE_API_SECRET: current, CORE_API_SECRET_PREVIOUS: previous, KAGECATCH_DB: DB };
+  const response = await worker.fetch(
+    await makeSignedSessionStoreRequest("PUT", "7135051955", { ciphertext: "ZW5jcnlwdGVkLWJsb2I=" }, previous),
+    env,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(DB.rows.get("7135051955"), "ZW5jcnlwdGVkLWJsb2I=");
+});
+
+test("internal auth challenge store accepts signatures made with the previous Core key during rotation", async () => {
+  const previous = "previous-core-worker-secret-with-32-bytes";
+  const current = "current-core-worker-secret-with-32-bytes";
+  const DB = createFakeD1SessionDatabase();
+  const env = { CORE_API_SECRET: current, CORE_API_SECRET_PREVIOUS: previous, KAGECATCH_DB: DB };
+  const response = await worker.fetch(
+    await makeSignedSessionStoreRequest("PUT", "7135051956", { ciphertext: "ZW5jcnlwdGVkLWF1dGgtY2hhbGxlbmdl" }, previous, undefined, "auth-challenge"),
+    env,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(DB.challengeRows.get("7135051956"), "ZW5jcnlwdGVkLWF1dGgtY2hhbGxlbmdl");
+});
+
 test("signed internal session store persists, retrieves, and deletes encrypted ciphertext through D1", async () => {
   const { ConnectionLinkStore } = await import("./index.mjs");
   const state = createDurableObjectState();
@@ -1123,6 +1149,22 @@ function createFakeManualReviewDatabase() {
   };
 }
 
+test("durable manual review accepts a signature made with the previous Core key during rotation", async () => {
+  const previous = "previous-core-worker-secret-with-32-bytes";
+  const current = "current-core-worker-secret-with-32-bytes";
+  const db = createFakeManualReviewDatabase();
+  const payload = {
+    action: "create", review_id: "d".repeat(32), user_id: "12345",
+    spawn_id: 91, anime_name: "Test Series", candidates: ["Test Character"],
+    created_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const env = { CORE_API_SECRET: current, CORE_API_SECRET_PREVIOUS: previous, KAGECATCH_DB: db };
+  const response = await worker.fetch(await makeSignedManualReviewRequest(payload, previous), env);
+  assert.equal(response.status, 201);
+  assert.equal(db.rows.size, 1);
+});
+
 test("durable manual review endpoint creates, lists, and atomically approves only for the owning user", async () => {
   const { ConnectionLinkStore } = await import("./index.mjs");
   const connectionStore = new ConnectionLinkStore(createDurableObjectState());
@@ -1352,6 +1394,32 @@ test("manual webhook setup endpoint requires the Core admin secret and repairs t
   assert.equal(calls[1].payload.drop_pending_updates, false);
 });
 
+test("manual webhook setup accepts the previous Core key as an admin bearer during rotation", async () => {
+  const previous = "previous-core-admin-secret-with-32-bytes";
+  const current = "current-core-admin-secret-with-32-bytes";
+  let webhookUrl = "";
+  const env = {
+    CORE_API_SECRET: current,
+    CORE_API_SECRET_PREVIOUS: previous,
+    KAGECATCH_DB: createTelegramSafetyDb(),
+    TELEGRAM_BOT_TOKEN: "test-bot-token",
+    TELEGRAM_WEBHOOK_SECRET: "test_webhook_secret_123",
+    FETCH: async (url, init) => {
+      const method = String(url).split("/").pop();
+      const payload = JSON.parse(init.body);
+      if (method === "getWebhookInfo") return new Response(JSON.stringify({ ok: true, result: { url: webhookUrl } }));
+      if (method === "setWebhook") { webhookUrl = payload.url; return new Response(JSON.stringify({ ok: true, result: true })); }
+      throw new Error("unexpected Telegram method");
+    },
+  };
+  const response = await worker.fetch(new Request("https://kagecatch-control.ahora-project.workers.dev/admin/setup-webhook", {
+    method: "POST",
+    headers: { authorization: "Bearer " + previous },
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "configured", verified: true });
+});
+
 test("manual webhook setup endpoint rejects wrong methods without exposing configured secrets", async () => {
   const response = await worker.fetch(new Request("https://kagecatch-control.ahora-project.workers.dev/admin/setup-webhook", {
     method: "GET",
@@ -1394,7 +1462,7 @@ test("manual webhook setup derives the webhook host from the incoming Worker ori
 
 
 
-test("native account login completes in private Telegram chat with optional 2FA and direct no-2FA success", async () => {
+test("native account login preserves a pending OTP and 2FA flow across Core secret rotation", async () => {
   const { ConnectionLinkStore } = await import("./index.mjs");
   const state = createDurableObjectState();
   const store = new ConnectionLinkStore(state);
@@ -1463,6 +1531,9 @@ test("native account login completes in private Telegram chat with optional 2FA 
 
   assert.equal((await webhook(1, callback(1, "account:connect"))).status, 200);
   assert.equal((await webhook(2, message(2, "+989121234567"))).status, 200);
+  // Simulate deployment cutover while the OTP flow still contains state encrypted with the old key.
+  env.CORE_API_SECRET_PREVIOUS = env.CORE_API_SECRET;
+  env.CORE_API_SECRET = "rotated-core-secret-with-at-least-32-characters";
 
   const keypadMessage = telegramCalls.find((call) => call.method === "sendMessage" && call.payload.reply_markup?.inline_keyboard?.flat().some((button) => button.callback_data === "auth:submit"));
   assert.ok(keypadMessage);
@@ -1647,6 +1718,19 @@ function createFakeJobQueueDatabase() {
     },
   }; }};
 }
+
+test("D1 durable job queue accepts a signature made with the previous Core key during rotation", async () => {
+  const previous = "previous-core-worker-secret-with-32-bytes";
+  const current = "current-core-worker-secret-with-32-bytes";
+  const db = createFakeJobQueueDatabase();
+  const env = { CORE_API_SECRET: current, CORE_API_SECRET_PREVIOUS: previous, KAGECATCH_DB: db };
+  const response = await worker.fetch(await makeSignedJobQueueRequest({
+    action: "enqueue", job_type: "rotation.test", payload: { marker: "old-key" },
+    priority: 1, idempotency_key: "rotation:previous-key",
+  }, previous), env);
+  assert.equal(response.status, 201);
+  assert.equal(db.rows.size, 1);
+});
 
 test("D1 durable job queue authenticates enqueue and atomically claims a fenced lease", async () => {
   const { ConnectionLinkStore } = await import("./index.mjs");
