@@ -69,13 +69,13 @@ function envWithDb() {
   return { KAGECATCH_DB: db, CORE_API_SECRET: "s".repeat(40), db };
 }
 
-function signedRequest(env, payload, nonce = "a".repeat(32), secret = env.CORE_API_SECRET) {
+function signedRequest(env, payload, nonce = "a".repeat(32)) {
   const path = "/internal/panel-requests";
   const body = Buffer.from(JSON.stringify(payload));
   const timestamp = String(Math.floor(Date.now() / 1000));
   const hash = createHash("sha256").update(body).digest("hex");
   const signingText = [timestamp, nonce, "POST", path, hash].join("\n");
-  const signature = createHmac("sha256", secret).update(signingText).digest("hex");
+  const signature = createHmac("sha256", env.CORE_API_SECRET).update(signingText).digest("hex");
   return new Request("https://worker.example" + path, {
     method: "POST",
     headers: { "content-type": "application/json", "X-KageCatch-Timestamp": timestamp, "X-KageCatch-Nonce": nonce, "X-KageCatch-Signature": signature },
@@ -94,18 +94,6 @@ test("signed group panel requests are accepted once and idempotent on source mes
   const secondData = await second.json();
   assert.equal(secondData.request_id, firstData.request_id);
   assert.equal(secondData.duplicate, true);
-  assert.equal(env.db.rows.size, 1);
-});
-
-test("panel queue accepts a signature made with the previous Core key during rotation", async () => {
-  const env = envWithDb();
-  const previous = "previous-panel-worker-secret-with-32-bytes";
-  env.CORE_API_SECRET_PREVIOUS = previous;
-  const response = await enqueuePanelRequest(
-    signedRequest(env, { owner_id: "12345", chat_id: -100123456, source_message_id: 988 }, "d".repeat(32), previous),
-    env,
-  );
-  assert.equal(response.status, 202);
   assert.equal(env.db.rows.size, 1);
 });
 

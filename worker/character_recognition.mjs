@@ -1,3 +1,4 @@
+import { getCoreSecrets, verifyCoreHmac } from "./core_secrets.mjs";
 import { claimInternalNonce } from "./replay_nonce.mjs";
 
 const MODEL_ID = "@cf/meta/llama-4-scout-17b-16e-instruct";
@@ -39,7 +40,7 @@ function validCharacterName(value) {
 }
 
 async function verifyInternalRequest(request, env, rawBody) {
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) {
+  if (!getCoreSecrets(env)) {
     return { ok: false, response: json({ error: "storage_auth_not_configured" }, 503) };
   }
 
@@ -67,25 +68,7 @@ async function verifyInternalRequest(request, env, rawBody) {
     new URL(request.url).pathname,
     bodyHash,
   ].join("\n");
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(env.CORE_API_SECRET),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signatureBytes = new Uint8Array(
-    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signingText)),
-  );
-  const expected = Array.from(
-    signatureBytes,
-    (byte) => byte.toString(16).padStart(2, "0"),
-  ).join("");
-  let difference = expected.length ^ supplied.length;
-  for (let index = 0; index < expected.length; index += 1) {
-    difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
-  }
-  if (difference !== 0) {
+  if (!await verifyCoreHmac(signingText, supplied, env)) {
     return { ok: false, response: json({ error: "invalid_signature" }, 401) };
   }
 

@@ -1,3 +1,4 @@
+import { getCoreSecrets, signCoreHmac, verifyCoreHmac, verifyCoreSecretValue, encryptAuthState, decryptAuthState } from "./core_secrets.mjs";
 import { enqueuePanelRequestAndDispatch, processPanelQueue, handlePanelCallback } from "./panel_queue.mjs";
 import { ensureTelegramWebhook } from "./webhook_setup.mjs";
 import { claimInternalNonce, cleanupExpiredReplayNonces } from "./replay_nonce.mjs";
@@ -84,7 +85,7 @@ async function verifySecret(provided, expected) {
 }
 
 async function coreRequest(env, method, path, payload = null) {
-  if (!env.CORE_API_URL || !env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) {
+  if (!env.CORE_API_URL || !getCoreSecrets(env)) {
     return { status: 503, data: { error: "core_not_configured" } };
   }
   let base;
@@ -104,9 +105,7 @@ async function coreRequest(env, method, path, payload = null) {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomUUID().replaceAll("-", "");
   const signingText = [timestamp, nonce, method.toUpperCase(), path, bodyHash].join("\n");
-  const signingKey = await crypto.subtle.importKey("raw", encoder.encode(env.CORE_API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signatureBytes = new Uint8Array(await crypto.subtle.sign("HMAC", signingKey, encoder.encode(signingText)));
-  const signature = Array.from(signatureBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const signature = await signCoreHmac(signingText, env);
   try {
     const requestFetch = env.FETCH || fetch;
     const response = await requestFetch(baseUrl + path, {
@@ -580,12 +579,12 @@ export function commandReply(text) {
 
 async function manualWebhookSetup(request, env) {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) {
+  if (!getCoreSecrets(env)) {
     return json({ error: "admin_auth_not_configured" }, 503);
   }
   const authorization = request.headers.get("authorization") || "";
   const match = authorization.match(/^Bearer (.+)$/i);
-  if (!match || !(await verifySecret(match[1], env.CORE_API_SECRET))) {
+  if (!match || !(await verifyCoreSecretValue(match[1], env))) {
     return json({ error: "unauthorized" }, 401);
   }
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) {
@@ -620,7 +619,7 @@ async function health(env) {
   }
 
   try {
-    const corePromise = env.CORE_API_URL && env.CORE_API_SECRET
+    const corePromise = env.CORE_API_URL && getCoreSecrets(env)
       ? coreRequest(env, "GET", "/readyz")
       : Promise.resolve({ status: 503, data: { status: "not_connected" } });
     const d1Promise = (async () => {
@@ -893,12 +892,7 @@ async function authStateRequest(env, telegramUserId, action, state = null) {
   const stub = env.CONNECT_LINKS.get(env.CONNECT_LINKS.idFromName("connection-links-v1"));
   let encrypted = null;
   if (action === "set") {
-    if (!env.CORE_API_SECRET || !state || !Number.isSafeInteger(state.expiresAt)) throw new Error("Auth state encryption is not configured");
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.CORE_API_SECRET));
-    const key = await crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt"]);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(String(telegramUserId)) }, key, new TextEncoder().encode(JSON.stringify(state)));
-    encrypted = { iv: Array.from(iv), ciphertext: Array.from(new Uint8Array(ciphertext)), expiresAt: state.expiresAt };
+    encrypted = await encryptAuthState(telegramUserId, state, env);
   }
   const response = await stub.fetch("https://connect-links.internal/auth-state", {
     method: "POST",
@@ -908,11 +902,7 @@ async function authStateRequest(env, telegramUserId, action, state = null) {
   if (!response.ok) throw new Error("Temporary auth state operation failed");
   const result = await response.json();
   if (action !== "get" || !result.state) return result;
-  if (!env.CORE_API_SECRET) throw new Error("Auth state encryption is not configured");
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.CORE_API_SECRET));
-  const key = await crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["decrypt"]);
-  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(result.state.iv), additionalData: new TextEncoder().encode(String(telegramUserId)) }, key, new Uint8Array(result.state.ciphertext));
-  return { state: JSON.parse(new TextDecoder().decode(plaintext)) };
+  return { state: await decryptAuthState(telegramUserId, result.state, env) };
 }
 
 async function beginTelegramLogin(env, telegramUserId, phone) {
@@ -1560,7 +1550,7 @@ async function buildMainDashboard(env, telegramUser, role, selfUserMode = false)
   let coreStatus = "نامشخص";
   let sessionStatus = "نامشخص";
   let catchStatus = "نامشخص";
-  if (env.CORE_API_URL && env.CORE_API_SECRET) {
+  if (env.CORE_API_URL && getCoreSecrets(env)) {
     const health = await coreRequest(env, "GET", "/readyz");
     if (health.status >= 200 && health.status < 300) coreStatus = "در دسترس";
     else if (health.data?.status === "degraded") coreStatus = "پاسخ‌گو، اما آماده نیست";
@@ -1818,7 +1808,7 @@ function reviewRowToItem(row) {
 async function internalManualReviewStore(request, env) {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "unsupported_media_type" }, 415);
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return json({ error: "storage_auth_not_configured" }, 503);
+  if (!getCoreSecrets(env)) return json({ error: "storage_auth_not_configured" }, 503);
   if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
 
   let rawBody;
@@ -1833,12 +1823,7 @@ async function internalManualReviewStore(request, env) {
   if (Math.abs(nowSeconds - timestamp) > 60) return json({ error: "request_expired" }, 401);
   const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", rawBody)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const signingText = [timestampRaw, nonce, request.method, new URL(request.url).pathname, bodyHash].join("\n");
-  const signingKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CORE_API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const expectedBytes = new Uint8Array(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(signingText)));
-  const expected = Array.from(expectedBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  let difference = expected.length ^ supplied.length;
-  for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
-  if (difference !== 0) return json({ error: "invalid_signature" }, 401);
+  if (!await verifyCoreHmac(signingText, supplied, env)) return json({ error: "invalid_signature" }, 401);
 
   let nonceClaimed;
   try { nonceClaimed = await claimInternalNonce(env, nonce); }
@@ -1949,14 +1934,13 @@ function jobRowToItem(r) {
 async function internalJobQueue(request,env) {
   if(request.method!=="POST") return json({error:"method_not_allowed"},405);
   if(!(request.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) return json({error:"unsupported_media_type"},415);
-  if(!env.CORE_API_SECRET||String(env.CORE_API_SECRET).length<32||!env.KAGECATCH_DB) return json({error:"storage_not_configured"},503);
+  if(!getCoreSecrets(env)||!env.KAGECATCH_DB) return json({error:"storage_not_configured"},503);
   const body=new Uint8Array(await request.arrayBuffer()); if(body.byteLength>65536)return json({error:"request_too_large"},413);
   const ts=request.headers.get("X-KageCatch-Timestamp")||"", nonce=request.headers.get("X-KageCatch-Nonce")||"", sig=request.headers.get("X-KageCatch-Signature")||"";
   if(!/^\d{10,12}$/.test(ts)||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce)||!/^[a-f0-9]{64}$/.test(sig)||Math.abs(Date.now()/1000-Number(ts))>60)return json({error:"invalid_auth_headers"},401);
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",body)),b=>b.toString(16).padStart(2,"0")).join("");
-  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.CORE_API_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const bytes=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode([ts,nonce,"POST",new URL(request.url).pathname,hash].join("\n"))));
-  const expected=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(""); let diff=expected.length^sig.length; for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^sig.charCodeAt(i); if(diff)return json({error:"invalid_signature"},401);
+  const signingText=[ts,nonce,"POST",new URL(request.url).pathname,hash].join("\n");
+  if(!await verifyCoreHmac(signingText,sig,env)) return json({error:"invalid_signature"},401);
   let nonceClaimed;
   try { nonceClaimed = await claimInternalNonce(env, nonce); }
   catch { return json({ error: "replay_guard_unavailable" }, 503); }
@@ -2019,7 +2003,7 @@ async function internalSessionStore(request, env) {
   const match = pathname.match(/^\/internal\/session-store\/([1-9][0-9]{0,15})$/);
   if (!match && !listUsers) return json({ error: "not_found" }, 404);
   if (listUsers ? request.method !== "GET" : !["GET", "PUT", "DELETE"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return json({ error: "storage_auth_not_configured" }, 503);
+  if (!getCoreSecrets(env)) return json({ error: "storage_auth_not_configured" }, 503);
   if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
   const userId = match?.[1];
   if (!listUsers && Number(userId) > (2 ** 52 - 1)) return json({ error: "invalid_user_id" }, 400);
@@ -2037,12 +2021,7 @@ async function internalSessionStore(request, env) {
   if (Math.abs(now - timestamp) > 60) return json({ error: "request_expired" }, 401);
   const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", rawBody)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const signingText = [timestampRaw, nonce, request.method, new URL(request.url).pathname, bodyHash].join("\n");
-  const signingKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CORE_API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const expectedBytes = new Uint8Array(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(signingText)));
-  const expected = Array.from(expectedBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  let difference = expected.length ^ supplied.length;
-  for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
-  if (difference !== 0) return json({ error: "invalid_signature" }, 401);
+  if (!await verifyCoreHmac(signingText, supplied, env)) return json({ error: "invalid_signature" }, 401);
   let nonceClaimed;
   try { nonceClaimed = await claimInternalNonce(env, nonce); }
   catch { return json({ error: "replay_guard_unavailable" }, 503); }
@@ -2089,7 +2068,7 @@ async function internalAuthChallengeStore(request, env) {
   const match = new URL(request.url).pathname.match(/^\/internal\/auth-challenge\/([1-9][0-9]{0,15})$/);
   if (!match) return json({ error: "not_found" }, 404);
   if (!["GET", "PUT", "DELETE"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
-  if (!env.CORE_API_SECRET || String(env.CORE_API_SECRET).length < 32) return json({ error: "storage_auth_not_configured" }, 503);
+  if (!getCoreSecrets(env)) return json({ error: "storage_auth_not_configured" }, 503);
   if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
   const userId = match[1];
   if (Number(userId) > (2 ** 52 - 1)) return json({ error: "invalid_user_id" }, 400);
@@ -2107,12 +2086,7 @@ async function internalAuthChallengeStore(request, env) {
   if (Math.abs(now - timestamp) > 60) return json({ error: "request_expired" }, 401);
   const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", rawBody)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const signingText = [timestampRaw, nonce, request.method, new URL(request.url).pathname, bodyHash].join("\n");
-  const signingKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CORE_API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const expectedBytes = new Uint8Array(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(signingText)));
-  const expected = Array.from(expectedBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  let difference = expected.length ^ supplied.length;
-  for (let index = 0; index < expected.length; index += 1) difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
-  if (difference !== 0) return json({ error: "invalid_signature" }, 401);
+  if (!await verifyCoreHmac(signingText, supplied, env)) return json({ error: "invalid_signature" }, 401);
   let nonceClaimed;
   try { nonceClaimed = await claimInternalNonce(env, nonce); }
   catch { return json({ error: "replay_guard_unavailable" }, 503); }
