@@ -8,6 +8,8 @@
 - Render Core Preview: `kagecatch-core-preview` is Live on the Free plan in Frankfurt. Its service configuration has no HTTP health-check path configured.
 - Core `/healthz` is a liveness endpoint only. `/readyz` reports whether authentication, the session manager, and execution runtime are configured; it returns no secret values.
 - Cloudflare Worker: `kagecatch-control` is bound to the Preview D1 database. The current Wrangler top-level configuration is Preview-oriented. The deployed Worker version predates the latest GitHub mainline changes.
+- Read-only Cloudflare API inspection on 2026-12-26 confirmed the live `ConnectionLinkStore` Durable Object namespace reports `use_sqlite = true`. Wrangler now declares this class explicitly under `[exports.ConnectionLinkStore]` with `type = "durable-object"` and `storage = "sqlite"`.
+- The Wrangler Preview dry-run previously reported an unsupported `id` property on the Durable Object binding and missing explicit class export metadata. The unsupported property has been removed; CI treats Wrangler configuration warnings as failures.
 - Preview D1 migration ledger was queried read-only on 2026-12-26: migrations `0001` through `0011` are all recorded. The latest applied migration is `0011_worker_replay_nonces.sql`.
 - Preview D1 contains the operational session, auth-challenge, review, panel, queue, Catch-admission, and replay-nonce tables.
 - Preview D1 has the index `idx_manual_review_spawn_context` on `manual_review_items(user_id, review_id, status)`. This index was present in the live schema but missing from the checked-in migration history. PR #115 adds migration `0012_manual_review_spawn_context_index.sql` using `CREATE INDEX IF NOT EXISTS`; it is not applied to the live database by this PR.
