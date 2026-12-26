@@ -9,6 +9,14 @@ from pathlib import Path
 from typing import Any
 
 
+_DURABLE_OBJECT_BINDING_FIELDS = {
+    "name",
+    "class_name",
+    "script_name",
+    "environment",
+}
+
+
 def _required_string(table: dict[str, Any], key: str, scope: str) -> str:
     value = table.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -55,6 +63,14 @@ def _durable_object_bindings(config: dict[str, Any], scope: str) -> list[dict[st
     for binding in bindings:
         if not isinstance(binding, dict):
             raise ValueError(f"every {scope} Durable Object binding must be a table")
+
+        unknown_fields = set(binding) - _DURABLE_OBJECT_BINDING_FIELDS
+        if unknown_fields:
+            names = ", ".join(sorted(unknown_fields))
+            raise ValueError(
+                f"{scope} has unsupported Durable Object binding fields: {names}"
+            )
+
         name = _required_string(binding, "name", f"{scope} Durable Object")
         class_name = _required_string(
             binding, "class_name", f"{scope} Durable Object"
@@ -67,6 +83,31 @@ def _durable_object_bindings(config: dict[str, Any], scope: str) -> list[dict[st
     return parsed
 
 
+def _validate_durable_object_exports(
+    config: dict[str, Any],
+    bindings: list[dict[str, str]],
+    scope: str,
+) -> None:
+    exports = config.get("exports")
+    if not isinstance(exports, dict):
+        raise ValueError(
+            f"{scope} must declare an explicit SQLite Durable Object export"
+        )
+
+    for binding in bindings:
+        class_name = binding["class_name"]
+        export = exports.get(class_name)
+        if not isinstance(export, dict) or export.get("type") != "durable-object":
+            raise ValueError(
+                f"{scope} must declare an explicit SQLite Durable Object export "
+                f"for {class_name}"
+            )
+        if export.get("storage") != "sqlite":
+            raise ValueError(
+                f"{scope} Durable Object export {class_name} must use SQLite storage"
+            )
+
+
 def validate_config(config: dict[str, Any], target: str) -> None:
     if target not in {"preview", "production"}:
         raise ValueError("target must be 'preview' or 'production'")
@@ -76,8 +117,14 @@ def validate_config(config: dict[str, Any], target: str) -> None:
         raise ValueError("Wrangler configuration must declare a non-empty Worker name")
     worker_name = worker_name_value.lower()
     preview_databases = _d1_bindings(config, "Preview configuration")
+    preview_durable_objects = _durable_object_bindings(
+        config, "Preview configuration"
+    )
 
     if target == "preview":
+        _validate_durable_object_exports(
+            config, preview_durable_objects, "Preview configuration"
+        )
         if not any("preview" in item["database_name"].lower() for item in preview_databases):
             raise ValueError("preview target must use a preview database")
         return
@@ -111,12 +158,10 @@ def validate_config(config: dict[str, Any], target: str) -> None:
             "Production D1 binding names must match the Preview binding contract"
         )
 
-    preview_durable_objects = _durable_object_bindings(
-        config, "Preview configuration"
-    )
     production_durable_objects = _durable_object_bindings(
         production, "Production environment"
     )
+
     preview_contract = {
         (item["name"], item["class_name"]) for item in preview_durable_objects
     }
@@ -127,6 +172,10 @@ def validate_config(config: dict[str, Any], target: str) -> None:
         raise ValueError(
             "Production Durable Object bindings must match Preview binding names and classes"
         )
+
+    _validate_durable_object_exports(
+        config, production_durable_objects, "Production environment"
+    )
 
 
 def main() -> int:
