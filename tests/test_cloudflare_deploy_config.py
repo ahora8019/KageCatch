@@ -72,6 +72,13 @@ class CloudflareDeployConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reuse a Preview D1 database ID"):
             validate_config(config, target="production")
 
+    def test_production_target_rejects_non_string_database_id(self):
+        config = production_config()
+        config["env"]["production"]["d1_databases"][0]["database_id"] = None
+
+        with self.assertRaisesRegex(ValueError, "database_id as non-empty strings"):
+            validate_config(config, target="production")
+
     def test_production_target_requires_d1_binding_contract(self):
         config = production_config()
         config["env"]["production"]["d1_databases"][0]["binding"] = "OTHER_DB"
