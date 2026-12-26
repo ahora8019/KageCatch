@@ -41,12 +41,12 @@ class FakeD1 {
           return { meta: { changes: 1 } };
         }
         if (sql.includes("UPDATE recognition_test_runs")) {
-          const [decision, humanName, testId] = params;
+          const [decision, humanName, reviewedAt, testId] = params;
           const row = db.rows.find((item) => item.test_id === testId && item.human_decision === null);
           if (!row) return { meta: { changes: 0 } };
           row.human_decision = decision;
           row.human_name = humanName;
-          row.reviewed_at = "2026-12-26T00:01:00.000Z";
+          row.reviewed_at = reviewedAt;
           return { meta: { changes: 1 } };
         }
         return { meta: { changes: 0 } };
@@ -125,7 +125,7 @@ test("runs image recognition and persists only a digest plus a pending human dec
   );
   const result = await response.json();
 
-  assert.equal(response.status, 201);
+  assert.equal(response.status, 201, JSON.stringify(result));
   assert.equal(result.suggestion, "Sakura Haruno");
   assert.equal(result.decision, "pending");
   assert.equal(result.confidence, undefined);
