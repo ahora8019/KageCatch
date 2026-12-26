@@ -391,6 +391,22 @@ class CharacterRecognitionEvaluationTests(unittest.TestCase):
         self.assertEqual(report["dataset_id"], "fixture-v1")
         self.assertEqual(report["accuracy"], 1.0)
 
+    def test_loads_review_prediction_with_model_suggestion(self):
+        dataset = load_evaluation_dataset(
+            self._write_manifest([self._sample("review-sample")])
+        )
+        prediction_path = self._write_predictions([{
+            "sample_id": "review-sample",
+            "decision": "review",
+            "character_id": None,
+            "proposed_name": "Sakura Haruno",
+        }])
+
+        predictions = load_evaluation_predictions(prediction_path, dataset)
+
+        self.assertEqual(predictions[0].decision, "review")
+        self.assertEqual(predictions[0].proposed_name, "Sakura Haruno")
+
 
 if __name__ == "__main__":
     unittest.main()
