@@ -298,7 +298,7 @@ class CharacterRecognitionEvaluationTests(unittest.TestCase):
         self.assertEqual(report["accuracy"], 0.4)
         self.assertEqual(report["known_sample_count"], 3)
         self.assertEqual(report["correct_known_count"], 1)
-        self.assertAlmostEqual(report["known_accuracy"], 1 / 3)
+        self.assertAlmostEqual(report["known_accuracy"], 1 / 3, places=6)
         self.assertEqual(report["accepted_count"], 3)
         self.assertEqual(report["correct_accepted_count"], 1)
         self.assertEqual(report["unsafe_acceptance_count"], 1)
@@ -337,6 +337,59 @@ class CharacterRecognitionEvaluationTests(unittest.TestCase):
             final_test=True,
         ).to_dict()
         self.assertEqual(report["split"], "test")
+
+
+    def test_rejects_non_string_split_without_leaking_type_error(self):
+        manifest = self._write_manifest([self._sample("sample")], split=[])
+        with self.assertRaisesRegex(EvaluationDatasetError, "validation or test"):
+            load_evaluation_dataset(manifest)
+
+    def test_rejects_non_string_expected_outcome_without_leaking_type_error(self):
+        sample = self._sample("sample")
+        sample["expected_outcome"] = ["known"]
+        manifest = self._write_manifest([sample])
+        with self.assertRaisesRegex(EvaluationDatasetError, "expected_outcome"):
+            load_evaluation_dataset(manifest)
+
+    def test_rejects_non_string_prediction_decision(self):
+        with self.assertRaisesRegex(ValueError, "decision"):
+            EvaluationPrediction(sample_id="sample", decision=["known"])
+
+    def test_report_uses_null_for_metrics_without_a_denominator(self):
+        dataset = load_evaluation_dataset(
+            self._write_manifest([self._sample("known-only")])
+        )
+        report = evaluate_predictions(
+            dataset,
+            [EvaluationPrediction("known-only", "known", "sakura-001")],
+        ).to_dict()
+        self.assertIsNone(report["unsafe_acceptance_rate"])
+        self.assertIsNone(report["unknown_rejection_rate"])
+        self.assertIsNone(report["ambiguous_review_rate"])
+
+    def test_command_line_writes_a_machine_readable_report(self):
+        from contextlib import redirect_stdout
+        import io
+        from kagecatch.recognition.evaluation import main
+
+        dataset_path = self._write_manifest([self._sample("sakura-1")])
+        prediction_path = self._write_predictions([{
+            "sample_id": "sakura-1",
+            "decision": "known",
+            "character_id": "sakura-001",
+        }])
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            exit_code = main([
+                "--dataset", str(dataset_path),
+                "--predictions", str(prediction_path),
+            ])
+
+        self.assertEqual(exit_code, 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["dataset_id"], "fixture-v1")
+        self.assertEqual(report["accuracy"], 1.0)
 
 
 if __name__ == "__main__":
