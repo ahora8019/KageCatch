@@ -1,0 +1,180 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleHumanTestRequest } from "./human_test_lab.mjs";
+
+const TOKEN = "test-token-with-enough-entropy-1234567890";
+
+class FakeD1 {
+  constructor() {
+    this.rows = [];
+  }
+
+  prepare(sql) {
+    const db = this;
+    let params = [];
+    return {
+      bind(...values) {
+        params = values;
+        return this;
+      },
+      async first() {
+        if (sql.includes("COUNT(*)")) return { count: db.rows.length };
+        return db.rows.find((row) => row.test_id === params[0]) ?? null;
+      },
+      async all() {
+        return { results: [...db.rows].sort((a, b) => b.created_at.localeCompare(a.created_at)) };
+      },
+      async run() {
+        if (sql.includes("INSERT INTO recognition_test_runs")) {
+          const [testId, digest, mediaType, imageSize, suggestion] = params;
+          db.rows.push({
+            test_id: testId,
+            image_sha256: digest,
+            media_type: mediaType,
+            image_size_bytes: imageSize,
+            suggested_name: suggestion,
+            human_decision: null,
+            human_name: null,
+            created_at: "2026-12-26T00:00:00.000Z",
+            reviewed_at: null,
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes("UPDATE recognition_test_runs")) {
+          const [decision, humanName, reviewedAt, testId] = params;
+          const row = db.rows.find((item) => item.test_id === testId && item.human_decision === null);
+          if (!row) return { meta: { changes: 0 } };
+          row.human_decision = decision;
+          row.human_name = humanName;
+          row.reviewed_at = reviewedAt;
+          return { meta: { changes: 1 } };
+        }
+        return { meta: { changes: 0 } };
+      },
+    };
+  }
+}
+
+function environment(aiResponse = { character_name: "Sakura Haruno" }) {
+  const db = new FakeD1();
+  let aiCalls = 0;
+  let observedModel = null;
+  let observedImageContent = false;
+  return {
+    db,
+    env: {
+      HUMAN_TEST_TOKEN: TOKEN,
+      KAGECATCH_DB: db,
+      AI: {
+        async run(model, input) {
+          aiCalls += 1;
+          observedModel = model;
+          observedImageContent = Array.isArray(input?.messages?.[0]?.content)
+            && input.messages[0].content.some((part) => part.type === "image_url");
+          return { response: JSON.stringify(aiResponse) };
+        },
+      },
+    },
+    getAiCalls: () => aiCalls,
+    getObservedModel: () => observedModel,
+    getObservedImageContent: () => observedImageContent,
+  };
+}
+
+function pngForm() {
+  const form = new FormData();
+  form.set("image", new Blob([
+    Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]),
+  ], { type: "image/png" }), "sample.png");
+  return form;
+}
+
+test("serves a Persian RTL test page without embedding its access token", async () => {
+  const { env } = environment();
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/"),
+    env,
+  );
+  const html = await response.text();
+
+  assert.equal(response.status, 200);
+  assert.match(html, /dir="rtl"/);
+  assert.match(html, /بازبینی انسانی/);
+  assert.doesNotMatch(html, new RegExp(TOKEN));
+  assert.equal(response.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"), true);
+});
+
+test("rejects recognition without the private token before calling Workers AI", async () => {
+  const { env, getAiCalls } = environment();
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/api/recognize", {
+      method: "POST",
+      body: pngForm(),
+    }),
+    env,
+  );
+
+  assert.equal(response.status, 401);
+  assert.equal(getAiCalls(), 0);
+});
+
+test("runs image recognition and persists only a digest plus a pending human decision", async () => {
+  const { env, db, getAiCalls, getObservedModel, getObservedImageContent } = environment();
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/api/recognize", {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: pngForm(),
+    }),
+    env,
+  );
+  const result = await response.json();
+
+  assert.equal(response.status, 201, JSON.stringify({ result, aiCalls: getAiCalls(), model: getObservedModel(), hasImage: getObservedImageContent() }));
+  assert.equal(result.suggestion, "Sakura Haruno");
+  assert.equal(result.decision, "pending");
+  assert.equal(result.confidence, undefined);
+  assert.equal(getAiCalls(), 1);
+  assert.equal(getObservedModel(), "@cf/meta/llama-4-scout-17b-16-instruct");
+  assert.equal(getObservedImageContent(), true);
+  assert.equal(db.rows.length, 1);
+  assert.match(db.rows[0].image_sha256, /^[a-f0-9]{64}$/);
+  assert.equal(db.rows[0].suggested_name, "Sakura Haruno");
+  assert.equal(JSON.stringify(db.rows[0]).includes("iVBOR"), false);
+});
+
+test("stores a human correction once and refuses a second resolution", async () => {
+  const { env, db } = environment();
+  const testId = "0123456789abcdef0123456789abcdef";
+  db.rows.push({
+    test_id: testId,
+    image_sha256: "a".repeat(64),
+    media_type: "image/png",
+    image_size_bytes: 12,
+    suggested_name: "Sakura Haruno",
+    human_decision: null,
+    human_name: null,
+    created_at: "2026-12-26T00:00:00.000Z",
+    reviewed_at: null,
+  });
+  const request = () => new Request("https://lab.example/api/review", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      test_id: testId,
+      decision: "corrected",
+      human_name: "Sakura Uchiha",
+    }),
+  });
+
+  const first = await handleHumanTestRequest(request(), env);
+  assert.equal(first.status, 200);
+  assert.equal(db.rows[0].human_decision, "corrected");
+  assert.equal(db.rows[0].human_name, "Sakura Uchiha");
+
+  const second = await handleHumanTestRequest(request(), env);
+  assert.equal(second.status, 409);
+});

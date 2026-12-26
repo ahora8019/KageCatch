@@ -111,8 +111,16 @@ class TelegramBotSafetyMigrationTests(unittest.TestCase):
                     "0010_d1_catch_admission.sql",
                     "0011_worker_replay_nonces.sql",
                     "0012_manual_review_spawn_context_index.sql",
+                    "0013_recognition_test_runs.sql",
                 ],
             )
+            recognition_columns = {
+                row[1]
+                for row in db.execute("PRAGMA table_info(recognition_test_runs)").fetchall()
+            }
+            self.assertIn("image_sha256", recognition_columns)
+            self.assertIn("suggested_name", recognition_columns)
+            self.assertIn("human_decision", recognition_columns)
             review_columns = {
                 row[1] for row in db.execute("PRAGMA table_info(manual_review_items)").fetchall()
             }
