@@ -6,8 +6,9 @@ keep_vars = true
 
 [[d1_databases]]
 binding = "KAGECATCH_DB"
-database_name = "kagecatch-production"
-database_id = "7155864d-fc65-4de6-b8b3-fcd3685006f5"
+database_name = "kagecatch-human-test-lab"
+database_id = "f20371ea-cf85-48dc-b03a-f552ee161419"
+migrations_dir = "migrations/human-test-lab"
 
 [ai]
 binding = "AI"

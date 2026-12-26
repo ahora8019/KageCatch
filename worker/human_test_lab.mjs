@@ -1,6 +1,8 @@
 
 const MODEL_ID = "@cf/meta/llama-4-scout-17b-16-instruct";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_MULTIPART_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
+const MAX_REVIEW_BODY_BYTES = 4096;
 const MAX_REQUESTS_PER_DAY = 50;
 const MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -189,6 +191,49 @@ $("refresh").addEventListener("click",function(){loadHistory().catch(function(e)
 </body>
 </html>`;
 
+async function readBoundedBody(request, limit) {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    if (!/^\d+$/.test(declaredLength) || Number(declaredLength) > limit) return null;
+  }
+
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        try {
+          await reader.cancel();
+        } catch {
+          // The request is already being rejected; cancellation is best-effort.
+        }
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    try {
+      await reader.cancel();
+    } catch {
+      // Preserve the original stream error.
+    }
+    throw new Error("request_body_read_failed");
+  }
+
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 function json(data, statusCode = 200) {
   return new Response(JSON.stringify(data), {
     status: statusCode,
@@ -278,9 +323,24 @@ async function recognize(request, env) {
     return json({ error: "multipart_form_required" }, 415);
   }
 
+  let boundedBody;
+  try {
+    boundedBody = await readBoundedBody(request, MAX_MULTIPART_BYTES);
+  } catch {
+    return json({ error: "invalid_multipart_body" }, 400);
+  }
+  if (boundedBody === null) return json({ error: "request_too_large" }, 413);
+
   let form;
   try {
-    form = await request.formData();
+    const boundedHeaders = new Headers(request.headers);
+    boundedHeaders.delete("content-length");
+    const boundedRequest = new Request(request.url, {
+      method: "POST",
+      headers: boundedHeaders,
+      body: boundedBody,
+    });
+    form = await boundedRequest.formData();
   } catch {
     return json({ error: "invalid_multipart_body" }, 400);
   }
@@ -388,14 +448,20 @@ async function listRuns(request, env) {
 async function review(request, env) {
   if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
   if (!env.KAGECATCH_DB) return json({ error: "storage_not_configured" }, 503);
-  const declaredLength = Number(request.headers.get("content-length") || 0);
-  if (declaredLength > 4096) return json({ error: "request_too_large" }, 413);
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) {
     return json({ error: "unsupported_media_type" }, 415);
   }
+  let reviewBody;
+  try {
+    reviewBody = await readBoundedBody(request, MAX_REVIEW_BODY_BYTES);
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  if (reviewBody === null) return json({ error: "request_too_large" }, 413);
+
   let payload;
   try {
-    payload = await request.json();
+    payload = JSON.parse(new TextDecoder().decode(reviewBody));
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
