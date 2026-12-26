@@ -60,6 +60,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
   let aiCalls = 0;
   let observedModel = null;
   let observedImageContent = false;
+  let observedImageInput = null;
   return {
     db,
     env: {
@@ -69,8 +70,11 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
         async run(model, input) {
           aiCalls += 1;
           observedModel = model;
-          observedImageContent = Array.isArray(input?.messages?.[0]?.content)
-            && input.messages[0].content.some((part) => part.type === "image_url");
+          observedImageContent = typeof input?.image === "string"
+            && input.image.startsWith("data:image/png;base64,")
+            && typeof input?.messages?.[0]?.content === "string"
+            && !Array.isArray(input.messages[0].content);
+          observedImageInput = input?.image ?? null;
           return { response: JSON.stringify(aiResponse) };
         },
       },
@@ -78,6 +82,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
     getAiCalls: () => aiCalls,
     getObservedModel: () => observedModel,
     getObservedImageContent: () => observedImageContent,
+    getObservedImageInput: () => observedImageInput,
   };
 }
 
