@@ -135,7 +135,7 @@ test("runs image recognition and persists only a digest plus a pending human dec
   assert.equal(result.decision, "pending");
   assert.equal(result.confidence, undefined);
   assert.equal(getAiCalls(), 1);
-  assert.equal(getObservedModel(), "@cf/meta/llama-4-scout-17b-16-instruct");
+  assert.equal(getObservedModel(), "@cf/meta/llama-4-scout-17b-16e-instruct");
   assert.equal(getObservedImageContent(), true);
   assert.equal(db.rows.length, 1);
   assert.match(db.rows[0].image_sha256, /^[a-f0-9]{64}$/);
