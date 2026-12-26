@@ -313,6 +313,26 @@ function base64Encode(bytes) {
   return encoded;
 }
 
+function logAiResponseShape(modelResult, reason) {
+  const describe = (value) => {
+    if (value === null) return "null";
+    if (Array.isArray(value)) return "array";
+    return typeof value;
+  };
+  const fields = (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.keys(value).slice(0, 20).map((key) => [key, describe(value[key])]),
+    );
+  };
+  console.info(JSON.stringify({
+    event: "human_test_lab_ai_response_shape",
+    reason,
+    root_type: describe(modelResult),
+    root_fields: fields(modelResult),
+    result_fields: fields(modelResult?.result),
+  }));
+}
 async function recognize(request, env) {
   if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
   if (!env.KAGECATCH_DB || !env.AI || typeof env.AI.run !== "function") {
@@ -400,7 +420,7 @@ async function recognize(request, env) {
     )
     : null;
   const rawOutput = typeof responsePayload === "string" ? responsePayload : null;
-  if (rawOutput === null) return json({ error: "vision_response_invalid" }, 503);
+  if (rawOutput === null) {\n    logAiResponseShape(modelResult, "missing_string_payload");\n    return json({ error: "vision_response_invalid" }, 503);\n  }
   let parsed;
   try {
     parsed = JSON.parse(rawOutput);
