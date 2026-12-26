@@ -44,6 +44,9 @@ jobs:
       - name: Reject shared or Preview resources in production deployment
         run: python scripts/check_cloudflare_deploy_config.py --config wrangler.toml --target production
 
+      - name: Compile isolated Production Worker without deploying
+        run: npx --yes wrangler@4.166.0 deploy --config wrangler.toml --env production --dry-run
+
       - name: Deploy the isolated Production Worker environment
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
