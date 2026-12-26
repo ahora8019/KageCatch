@@ -382,7 +382,6 @@ async function recognize(request, env) {
         content: PROMPT,
       }],
       image: "data:" + mediaType + ";base64," + base64Encode(imageBytes),
-      guided_json: RESPONSE_SCHEMA,
       temperature: 0,
       max_tokens: 64,
     });
@@ -393,7 +392,12 @@ async function recognize(request, env) {
   // Workers AI binding responses expose `response` directly. The REST API
   // envelope documents the same model payload under `result.response`.
   const responsePayload = modelResult && typeof modelResult === "object"
-    ? (modelResult.response ?? modelResult.result?.response)
+    ? (
+      modelResult.description
+      ?? modelResult.response
+      ?? modelResult.result?.description
+      ?? modelResult.result?.response
+    )
     : null;
   const rawOutput = typeof responsePayload === "string" ? responsePayload : null;
   if (rawOutput === null) return json({ error: "vision_response_invalid" }, 503);

@@ -61,6 +61,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
   let observedModel = null;
   let observedImageContent = false;
   let observedImageInput = null;
+  let observedGuidedJson = false;
   return {
     db,
     env: {
@@ -75,6 +76,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
             && typeof input?.messages?.[0]?.content === "string"
             && !Array.isArray(input.messages[0].content);
           observedImageInput = input?.image ?? null;
+          observedGuidedJson = Object.hasOwn(input || {}, "guided_json");
           return { response: JSON.stringify(aiResponse) };
         },
       },
@@ -83,6 +85,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
     getObservedModel: () => observedModel,
     getObservedImageContent: () => observedImageContent,
     getObservedImageInput: () => observedImageInput,
+    getObservedGuidedJson: () => observedGuidedJson,
   };
 }
 
@@ -124,7 +127,7 @@ test("rejects recognition without the private token before calling Workers AI", 
 });
 
 test("runs image recognition and persists only a digest plus a pending human decision", async () => {
-  const { env, db, getAiCalls, getObservedModel, getObservedImageContent } = environment();
+  const { env, db, getAiCalls, getObservedModel, getObservedImageContent, getObservedGuidedJson } = environment();
   const response = await handleHumanTestRequest(
     new Request("https://lab.example/api/recognize", {
       method: "POST",
@@ -142,10 +145,31 @@ test("runs image recognition and persists only a digest plus a pending human dec
   assert.equal(getAiCalls(), 1);
   assert.equal(getObservedModel(), "@cf/meta/llama-4-scout-17b-16e-instruct");
   assert.equal(getObservedImageContent(), true);
+  assert.equal(getObservedGuidedJson(), false);
   assert.equal(db.rows.length, 1);
   assert.match(db.rows[0].image_sha256, /^[a-f0-9]{64}$/);
   assert.equal(db.rows[0].suggested_name, "Sakura Haruno");
   assert.equal(JSON.stringify(db.rows[0]).includes("iVBOR"), false);
+});
+
+test("accepts the documented multimodal Workers AI result.description envelope", async () => {
+  const { env, db } = environment();
+  env.AI.run = async () => ({
+    description: JSON.stringify({ character_name: "Makima" }),
+  });
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/api/recognize", {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: pngForm(),
+    }),
+    env,
+  );
+  const result = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(result.suggestion, "Makima");
+  assert.equal(db.rows.length, 1);
 });
 
 test("accepts the documented nested Workers AI result.response envelope", async () => {
