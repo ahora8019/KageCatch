@@ -395,9 +395,12 @@ async function recognize(request, env) {
     return json({ error: "vision_inference_unavailable" }, 503);
   }
 
-  const rawOutput = modelResult && typeof modelResult.response === "string"
-    ? modelResult.response
+  // Workers AI binding responses expose `response` directly. The REST API
+  // envelope documents the same model payload under `result.response`.
+  const responsePayload = modelResult && typeof modelResult === "object"
+    ? (modelResult.response ?? modelResult.result?.response)
     : null;
+  const rawOutput = typeof responsePayload === "string" ? responsePayload : null;
   if (rawOutput === null) return json({ error: "vision_response_invalid" }, 503);
   let parsed;
   try {
