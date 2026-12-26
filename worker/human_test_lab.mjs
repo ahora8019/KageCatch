@@ -313,6 +313,26 @@ function base64Encode(bytes) {
   return encoded;
 }
 
+function logAiResponseShape(modelResult, reason) {
+  const describe = (value) => {
+    if (value === null) return "null";
+    if (Array.isArray(value)) return "array";
+    return typeof value;
+  };
+  const fields = (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.keys(value).slice(0, 20).map((key) => [key, describe(value[key])]),
+    );
+  };
+  console.info(JSON.stringify({
+    event: "human_test_lab_ai_response_shape",
+    reason,
+    root_type: describe(modelResult),
+    root_fields: fields(modelResult),
+    result_fields: fields(modelResult?.result),
+  }));
+}
 async function recognize(request, env) {
   if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
   if (!env.KAGECATCH_DB || !env.AI || typeof env.AI.run !== "function") {
@@ -400,15 +420,20 @@ async function recognize(request, env) {
     )
     : null;
   const rawOutput = typeof responsePayload === "string" ? responsePayload : null;
-  if (rawOutput === null) return json({ error: "vision_response_invalid" }, 503);
+  if (rawOutput === null) {
+    logAiResponseShape(modelResult, "missing_string_payload");
+    return json({ error: "vision_response_invalid" }, 503);
+  }
   let parsed;
   try {
     parsed = JSON.parse(rawOutput);
   } catch {
+    logAiResponseShape(modelResult, "payload_not_json");
     return json({ error: "vision_response_invalid" }, 503);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
     || Object.keys(parsed).length !== 1 || !Object.hasOwn(parsed, "character_name")) {
+    logAiResponseShape(modelResult, "unexpected_json_schema");
     return json({ error: "vision_response_invalid" }, 503);
   }
   const candidate = parsed.character_name;
@@ -418,6 +443,7 @@ async function recognize(request, env) {
     || candidate.trim().length > 100
     || /[\u0000-\u001f\u007f-\u009f]/.test(candidate)
   )) {
+    logAiResponseShape(modelResult, "invalid_character_name_value");
     return json({ error: "vision_response_invalid" }, 503);
   }
 
