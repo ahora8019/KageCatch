@@ -420,15 +420,20 @@ async function recognize(request, env) {
     )
     : null;
   const rawOutput = typeof responsePayload === "string" ? responsePayload : null;
-  if (rawOutput === null) {\n    logAiResponseShape(modelResult, "missing_string_payload");\n    return json({ error: "vision_response_invalid" }, 503);\n  }
+  if (rawOutput === null) {
+    logAiResponseShape(modelResult, "missing_string_payload");
+    return json({ error: "vision_response_invalid" }, 503);
+  }
   let parsed;
   try {
     parsed = JSON.parse(rawOutput);
   } catch {
+    logAiResponseShape(modelResult, "payload_not_json");
     return json({ error: "vision_response_invalid" }, 503);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
     || Object.keys(parsed).length !== 1 || !Object.hasOwn(parsed, "character_name")) {
+    logAiResponseShape(modelResult, "unexpected_json_schema");
     return json({ error: "vision_response_invalid" }, 503);
   }
   const candidate = parsed.character_name;
@@ -438,6 +443,7 @@ async function recognize(request, env) {
     || candidate.trim().length > 100
     || /[\u0000-\u001f\u007f-\u009f]/.test(candidate)
   )) {
+    logAiResponseShape(modelResult, "invalid_character_name_value");
     return json({ error: "vision_response_invalid" }, 503);
   }
 
