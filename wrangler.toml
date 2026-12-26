@@ -2,6 +2,7 @@ name = "kagecatch-control"
 main = "worker/index.mjs"
 compatibility_date = "2026-12-15"
 workers_dev = true
+keep_vars = true
 
 [[durable_objects.bindings]]
 name = "CONNECT_LINKS"
