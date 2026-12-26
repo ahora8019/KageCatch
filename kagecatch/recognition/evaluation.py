@@ -55,6 +55,7 @@ class EvaluationPrediction:
     decision: Literal["known", "unknown", "review"]
     character_id: str | None = None
     confidence: float | None = None
+    proposed_name: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sample_id, str) or not _IDENTIFIER.fullmatch(self.sample_id):
@@ -66,6 +67,15 @@ class EvaluationPrediction:
                 raise ValueError("known decisions require a non-empty character_id")
         elif self.character_id is not None:
             raise ValueError("abstaining decisions must not include a character_id")
+        if self.proposed_name is not None and (
+            not isinstance(self.proposed_name, str)
+            or not self.proposed_name.strip()
+            or len(self.proposed_name.strip()) > 100
+            or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in self.proposed_name)
+        ):
+            raise ValueError("proposed_name must be a safe string of at most 100 characters")
+        if self.decision != "review" and self.proposed_name is not None:
+            raise ValueError("proposed_name is only valid for review decisions")
         if self.confidence is not None:
             if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)):
                 raise ValueError("confidence must be a finite number from 0 to 1")
@@ -312,7 +322,7 @@ def load_evaluation_predictions(
     for index, item in enumerate(raw_predictions):
         if not isinstance(item, dict):
             raise EvaluationDatasetError(f"prediction at index {index} must be an object")
-        allowed = {"sample_id", "decision", "character_id", "confidence"}
+        allowed = {"sample_id", "decision", "character_id", "confidence", "proposed_name"}
         required = {"sample_id", "decision"}
         if not required.issubset(item) or not set(item).issubset(allowed):
             raise EvaluationDatasetError(
@@ -324,6 +334,7 @@ def load_evaluation_predictions(
                 decision=item["decision"],
                 character_id=item.get("character_id"),
                 confidence=item.get("confidence"),
+                proposed_name=item.get("proposed_name"),
             )
         except (TypeError, ValueError) as exc:
             raise EvaluationDatasetError(
