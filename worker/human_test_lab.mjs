@@ -194,7 +194,7 @@ $("refresh").addEventListener("click",function(){loadHistory().catch(function(e)
 async function readBoundedBody(request, limit) {
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
-    if (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > limit) return null;
+    if (!/^\d+$/.test(declaredLength) || Number(declaredLength) > limit) return null;
   }
 
   if (!request.body) return new Uint8Array();
