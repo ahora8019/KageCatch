@@ -110,7 +110,7 @@ class DatasetBuilderTests(unittest.TestCase):
 
     def test_requires_character_id_for_known_labels(self):
         self.write_csv([self.row("missing-id", character=None)])
-        with self.assertRaisesRegex(DatasetBuildError, "character ID"):
+        with self.assertRaisesRegex(DatasetBuildError, "expected_character_id"):
             self.build()
 
     def test_unknown_and_ambiguous_labels_cannot_have_character_ids(self):
