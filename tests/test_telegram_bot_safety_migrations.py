@@ -110,6 +110,7 @@ class TelegramBotSafetyMigrationTests(unittest.TestCase):
                     "0009_durable_job_queue.sql",
                     "0010_d1_catch_admission.sql",
                     "0011_worker_replay_nonces.sql",
+                    "0012_manual_review_spawn_context_index.sql",
                 ],
             )
             review_columns = {
