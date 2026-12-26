@@ -91,6 +91,34 @@ Decision values:
 
 The optional `proposed_name` field preserves a model suggestion attached to a review decision; it never represents an accepted identity. The confidence field is optional, must be between 0 and 1 when present, and is currently informational only. It is not used to compute accuracy or to infer calibration.
 
+## Build a manifest from human labels
+
+Prepare a CSV with exactly these columns:
+
+~~~csv
+sample_id,image,expected_outcome,expected_character_id
+sakura-001,images/sakura-001.jpg,known,sakura-001
+unknown-001,images/unknown-001.jpg,unknown,
+ambiguous-001,images/ambiguous-001.jpg,ambiguous,
+~~~
+
+The image paths are relative to the dataset root and must resolve inside it. Labels are written by a human; the builder never derives labels from model output. Use `known` only when one catalog identity is defensible, `unknown` when the character is outside the catalog, and `ambiguous` when the image does not support one identity. For non-known labels, leave `expected_character_id` empty.
+
+Run the builder:
+
+~~~bash
+python -m kagecatch.recognition.dataset_builder \\
+  --annotations datasets/character-eval-v1/annotations.csv \\
+  --dataset-root datasets/character-eval-v1 \\
+  --dataset-id character-eval-v1-validation \\
+  --split validation \\
+  --output datasets/character-eval-v1/dataset.json
+~~~
+
+The builder rejects unsafe paths, symlinks escaping the dataset root, unsupported extensions, empty or oversized files, duplicate sample IDs, duplicate image bytes, invalid labels, and malformed CSV columns. It records each image's SHA-256 digest and writes the manifest atomically. It does not verify that a human label is semantically correct; a second reviewer should independently check labels before inference.
+
+Keep validation and test images in separate roots and manifests. Group frames from the same video, scene, episode, or near-duplicate sequence into one split before annotation. Do not construct or inspect the final test split while selecting prompts, catalog entries, or decision policies. Only use images you have permission to process, and keep private image files and annotation CSVs outside Git.
+
 ## Run real batch inference
 
 The batch runner reads every verified image, calls the configured signed Cloudflare Worker recognition endpoint, and writes one dataset-bound prediction per sample. It never accepts a character automatically: model suggestions are recorded as `review`, while empty model output becomes `unknown`. The current provider's fixed 0.5 confidence placeholder is deliberately omitted.
