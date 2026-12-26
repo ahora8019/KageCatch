@@ -252,13 +252,20 @@ function bytesMatch(bytes, mediaType) {
 }
 
 function base64Encode(bytes) {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const chunk = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
-    binary += String.fromCharCode(...chunk);
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let encoded = "";
+  for (let offset = 0; offset < bytes.length; offset += 3) {
+    const first = bytes[offset];
+    const hasSecond = offset + 1 < bytes.length;
+    const hasThird = offset + 2 < bytes.length;
+    const second = hasSecond ? bytes[offset + 1] : 0;
+    const third = hasThird ? bytes[offset + 2] : 0;
+    encoded += alphabet[first >> 2];
+    encoded += alphabet[((first & 3) << 4) | (second >> 4)];
+    encoded += hasSecond ? alphabet[((second & 15) << 2) | (third >> 6)] : "=";
+    encoded += hasThird ? alphabet[third & 63] : "=";
   }
-  return btoa(binary);
+  return encoded;
 }
 
 async function recognize(request, env) {
