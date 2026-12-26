@@ -1,5 +1,5 @@
 
-const MODEL_ID = "@cf/meta/llama-4-scout-17b-16-instruct";
+const MODEL_ID = "@cf/meta/llama-4-scout-17b-16e-instruct";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_MULTIPART_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
 const MAX_REVIEW_BODY_BYTES = 4096;
