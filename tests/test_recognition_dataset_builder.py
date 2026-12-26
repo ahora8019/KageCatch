@@ -124,7 +124,7 @@ class DatasetBuilderTests(unittest.TestCase):
             self.build()
 
     def test_rejects_missing_or_extra_csv_columns(self):
-        self.write_csv([self.row()], fieldnames=["sample_id", "image"])
+        self.write_csv([{"sample_id": "sample-1", "image": "images/sample-1.jpg"}], fieldnames=["sample_id", "image"])
         with self.assertRaisesRegex(DatasetBuildError, "columns"):
             self.build()
 
