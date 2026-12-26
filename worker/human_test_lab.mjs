@@ -382,7 +382,6 @@ async function recognize(request, env) {
         content: PROMPT,
       }],
       image: "data:" + mediaType + ";base64," + base64Encode(imageBytes),
-      guided_json: RESPONSE_SCHEMA,
       temperature: 0,
       max_tokens: 64,
     });
