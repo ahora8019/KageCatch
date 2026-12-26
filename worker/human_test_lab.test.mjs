@@ -61,7 +61,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
   let observedModel = null;
   let observedImageContent = false;
   let observedImageInput = null;
-  let observedGuidedJson = false;
+  let observedGuidedJson = null;
   return {
     db,
     env: {
@@ -76,7 +76,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
             && typeof input?.messages?.[0]?.content === "string"
             && !Array.isArray(input.messages[0].content);
           observedImageInput = input?.image ?? null;
-          observedGuidedJson = Object.hasOwn(input || {}, "guided_json");
+          observedGuidedJson = input?.guided_json ?? null;
           return { response: JSON.stringify(aiResponse) };
         },
       },
@@ -145,7 +145,12 @@ test("runs image recognition and persists only a digest plus a pending human dec
   assert.equal(getAiCalls(), 1);
   assert.equal(getObservedModel(), "@cf/meta/llama-4-scout-17b-16e-instruct");
   assert.equal(getObservedImageContent(), true);
-  assert.equal(getObservedGuidedJson(), false);
+  assert.deepEqual(getObservedGuidedJson(), {
+    type: "object",
+    properties: { character_name: { type: ["string", "null"] } },
+    required: ["character_name"],
+    additionalProperties: false,
+  });
   assert.equal(db.rows.length, 1);
   assert.match(db.rows[0].image_sha256, /^[a-f0-9]{64}$/);
   assert.equal(db.rows[0].suggested_name, "Sakura Haruno");
