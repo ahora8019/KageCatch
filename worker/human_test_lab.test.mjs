@@ -58,6 +58,7 @@ class FakeD1 {
 function environment(aiResponse = { character_name: "Sakura Haruno" }) {
   const db = new FakeD1();
   let aiCalls = 0;
+  let aiFailure = null;
   return {
     db,
     env: {
@@ -73,6 +74,7 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
       },
     },
     getAiCalls: () => aiCalls,
+    getAiFailure: () => aiFailure,
   };
 }
 
@@ -114,7 +116,7 @@ test("rejects recognition without the private token before calling Workers AI", 
 });
 
 test("runs image recognition and persists only a digest plus a pending human decision", async () => {
-  const { env, db, getAiCalls } = environment();
+  const { env, db, getAiCalls, getAiFailure } = environment();
   const response = await handleHumanTestRequest(
     new Request("https://lab.example/api/recognize", {
       method: "POST",
@@ -125,7 +127,7 @@ test("runs image recognition and persists only a digest plus a pending human dec
   );
   const result = await response.json();
 
-  assert.equal(response.status, 201, JSON.stringify(result));
+  assert.equal(response.status, 201, JSON.stringify({ result, aiCalls: getAiCalls(), aiFailure: getAiFailure() }));
   assert.equal(result.suggestion, "Sakura Haruno");
   assert.equal(result.decision, "pending");
   assert.equal(result.confidence, undefined);
