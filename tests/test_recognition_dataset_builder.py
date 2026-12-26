@@ -15,10 +15,10 @@ class DatasetBuilderTests(unittest.TestCase):
         (self.root / "images").mkdir()
         self.annotations = self.root / "annotations.csv"
 
-    def image(self, name, data=b"image-bytes"):
+    def image(self, name, data=None):
         path = self.root / "images" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        path.write_bytes(data if data is not None else f"image-bytes:{name}".encode())
         return f"images/{name}"
 
     def write_csv(self, rows, fieldnames=None):
