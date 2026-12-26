@@ -21,6 +21,12 @@ def production_config():
                 }
             ]
         },
+        "exports": {
+            "ConnectionLinkStore": {
+                "type": "durable-object",
+                "storage": "sqlite",
+            }
+        },
         "env": {
             "production": {
                 "d1_databases": [
@@ -110,6 +116,29 @@ class CloudflareDeployConfigTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "match Preview binding names and classes"):
             validate_config(config, target="production")
+
+    def test_preview_target_rejects_unknown_durable_object_binding_id(self):
+        config = production_config()
+        config["durable_objects"]["bindings"][0]["id"] = (
+            "b5718f676c5b4d86932f8847491c0eb4"
+        )
+
+        with self.assertRaisesRegex(ValueError, "unsupported Durable Object binding fields"):
+            validate_config(config, target="preview")
+
+    def test_preview_target_requires_sqlite_durable_object_export(self):
+        config = production_config()
+        del config["exports"]
+
+        with self.assertRaisesRegex(ValueError, "explicit SQLite Durable Object export"):
+            validate_config(config, target="preview")
+
+    def test_preview_target_rejects_non_sqlite_durable_object_export(self):
+        config = production_config()
+        config["exports"]["ConnectionLinkStore"]["storage"] = "legacy-kv"
+
+        with self.assertRaisesRegex(ValueError, "must use SQLite storage"):
+            validate_config(config, target="preview")
 
     def test_preview_target_accepts_preview_bindings(self):
         config = production_config()
