@@ -120,11 +120,11 @@ def validate_config(config: dict[str, Any], target: str) -> None:
     preview_durable_objects = _durable_object_bindings(
         config, "Preview configuration"
     )
-    _validate_durable_object_exports(
-        config, preview_durable_objects, "Preview configuration"
-    )
 
     if target == "preview":
+        _validate_durable_object_exports(
+            config, preview_durable_objects, "Preview configuration"
+        )
         if not any("preview" in item["database_name"].lower() for item in preview_databases):
             raise ValueError("preview target must use a preview database")
         return
@@ -161,9 +161,6 @@ def validate_config(config: dict[str, Any], target: str) -> None:
     production_durable_objects = _durable_object_bindings(
         production, "Production environment"
     )
-    _validate_durable_object_exports(
-        config, production_durable_objects, "Production environment"
-    )
 
     preview_contract = {
         (item["name"], item["class_name"]) for item in preview_durable_objects
@@ -175,6 +172,10 @@ def validate_config(config: dict[str, Any], target: str) -> None:
         raise ValueError(
             "Production Durable Object bindings must match Preview binding names and classes"
         )
+
+    _validate_durable_object_exports(
+        config, production_durable_objects, "Production environment"
+    )
 
 
 def main() -> int:
