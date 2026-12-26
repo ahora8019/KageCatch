@@ -178,3 +178,43 @@ test("stores a human correction once and refuses a second resolution", async () 
   const second = await handleHumanTestRequest(request(), env);
   assert.equal(second.status, 409);
 });
+
+test("rejects oversized multipart bodies before parsing or calling Workers AI", async () => {
+  const { env, getAiCalls } = environment();
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/api/recognize", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        "content-type": "multipart/form-data; boundary=test-boundary",
+        "content-length": String(6 * 1024 * 1024),
+      },
+      body: "--test-boundary--",
+    }),
+    env,
+  );
+
+  assert.equal(response.status, 413);
+  assert.equal(getAiCalls(), 0);
+});
+
+test("rejects oversized review JSON even when Content-Length is absent", async () => {
+  const { env } = environment();
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/api/review", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        test_id: "0123456789abcdef0123456789abcdef",
+        decision: "unknown",
+        padding: "x".repeat(8192),
+      }),
+    }),
+    env,
+  );
+
+  assert.equal(response.status, 413);
+});
