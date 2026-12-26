@@ -59,7 +59,7 @@ class EvaluationPrediction:
     def __post_init__(self) -> None:
         if not isinstance(self.sample_id, str) or not _IDENTIFIER.fullmatch(self.sample_id):
             raise ValueError("sample_id must be a safe non-empty identifier")
-        if self.decision not in {"known", "unknown", "review"}:
+        if not isinstance(self.decision, str) or self.decision not in {"known", "unknown", "review"}:
             raise ValueError("decision must be known, unknown, or review")
         if self.decision == "known":
             if not isinstance(self.character_id, str) or not self.character_id.strip():
@@ -67,12 +67,13 @@ class EvaluationPrediction:
         elif self.character_id is not None:
             raise ValueError("abstaining decisions must not include a character_id")
         if self.confidence is not None:
-            if (
-                isinstance(self.confidence, bool)
-                or not isinstance(self.confidence, (int, float))
-                or not math.isfinite(float(self.confidence))
-                or not 0.0 <= float(self.confidence) <= 1.0
-            ):
+            if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)):
+                raise ValueError("confidence must be a finite number from 0 to 1")
+            try:
+                confidence = float(self.confidence)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("confidence must be a finite number from 0 to 1") from exc
+            if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
                 raise ValueError("confidence must be a finite number from 0 to 1")
 
 
@@ -199,7 +200,7 @@ def load_evaluation_dataset(path: str | Path) -> EvaluationDataset:
 
     dataset_id = _require_identifier(payload["dataset_id"], field="dataset_id")
     split = payload["split"]
-    if split not in {"validation", "test"}:
+    if not isinstance(split, str) or split not in {"validation", "test"}:
         raise EvaluationDatasetError("dataset split must be validation or test")
     raw_samples = payload["samples"]
     if not isinstance(raw_samples, list) or not raw_samples:
@@ -230,7 +231,7 @@ def load_evaluation_dataset(path: str | Path) -> EvaluationDataset:
         seen_ids.add(sample_id)
 
         expected_outcome = raw_sample["expected_outcome"]
-        if expected_outcome not in {"known", "unknown", "ambiguous"}:
+        if not isinstance(expected_outcome, str) or expected_outcome not in {"known", "unknown", "ambiguous"}:
             raise EvaluationDatasetError(
                 f"sample {sample_id}: expected_outcome must be known, unknown, or ambiguous"
             )
