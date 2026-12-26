@@ -20,7 +20,7 @@ _MEDIA_TYPES = {
     ".png": "image/png",
     ".webp": "image/webp",
 }
-_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\Z")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 _REQUIRED_COLUMNS = (
     "sample_id",
     "image",
@@ -44,7 +44,7 @@ def _image_digest(root: Path, raw_path: str, sample_id: str) -> str:
         not isinstance(raw_path, str)
         or not raw_path
         or raw_path != raw_path.strip()
-        or "\\\\" in raw_path
+        or "\\" in raw_path
         or ":" in raw_path
     ):
         raise DatasetBuildError(f"sample {sample_id}: image must be a relative path")
@@ -217,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.NamedTemporaryFile(
                 "w",
                 encoding="utf-8",
-                newline="\\n",
+                newline="\n",
                 dir=output.parent,
                 prefix=f".{output.name}.",
                 suffix=".tmp",
@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
             ) as handle:
                 temporary_name = handle.name
                 json.dump(manifest, handle, ensure_ascii=False, indent=2)
-                handle.write("\\n")
+                handle.write("\n")
             os.replace(temporary_name, output)
         finally:
             if temporary_name and os.path.exists(temporary_name):
