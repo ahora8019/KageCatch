@@ -68,8 +68,9 @@ function environment(aiResponse = { character_name: "Sakura Haruno" }) {
       AI: {
         async run(model, input) {
           aiCalls += 1;
-          assert.equal(model, "@cf/meta/llama-4-scout-17b-16e-instruct");
-          assert.ok(input.messages[0].content.some((part) => part.type === "image_url"));
+          observedModel = model;
+          observedImageContent = Array.isArray(input?.messages?.[0]?.content)
+            && input.messages[0].content.some((part) => part.type === "image_url");
           return { response: JSON.stringify(aiResponse) };
         },
       },
