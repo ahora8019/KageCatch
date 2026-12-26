@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS recognition_test_runs (
   test_id TEXT PRIMARY KEY NOT NULL CHECK (length(test_id) = 32),
   image_sha256 TEXT NOT NULL CHECK (length(image_sha256) = 64),
   media_type TEXT NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp')),
-  image_size_bytes INTEGER NOT NULL CHECK (image_size_bytes BETWEEN 8 AND 5242880),
+  image_size_bytes INTEGER NOT NULL CHECK (image_size_bytes BETWEEN 12 AND 5242880),
   suggested_name TEXT CHECK (suggested_name IS NULL OR length(suggested_name) BETWEEN 1 AND 100),
   human_decision TEXT CHECK (human_decision IS NULL OR human_decision IN ('confirmed', 'corrected', 'rejected', 'unknown')),
   human_name TEXT CHECK (human_name IS NULL OR length(human_name) BETWEEN 1 AND 100),
