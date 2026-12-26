@@ -192,6 +192,36 @@ test("accepts the documented nested Workers AI result.response envelope", async 
   assert.equal(db.rows.length, 1);
 });
 
+test("logs only the Workers AI response shape when its payload is rejected", async () => {
+  const { env } = environment();
+  env.AI.run = async () => ({
+    description: { character_name: "PRIVATE-CANDIDATE-NAME" },
+    extra: "PRIVATE-RAW-OUTPUT",
+  });
+  const captured = [];
+  const originalInfo = console.info;
+  console.info = (...args) => captured.push(args.join(" "));
+  try {
+    const response = await handleHumanTestRequest(
+      new Request("https://lab.example/api/recognize", {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKEN}` },
+        body: pngForm(),
+      }),
+      env,
+    );
+    assert.equal(response.status, 503);
+  } finally {
+    console.info = originalInfo;
+  }
+
+  const diagnostic = captured.join("\n");
+  assert.match(diagnostic, /human_test_lab_ai_response_shape/);
+  assert.match(diagnostic, /description/);
+  assert.match(diagnostic, /object/);
+  assert.doesNotMatch(diagnostic, /PRIVATE-CANDIDATE-NAME|PRIVATE-RAW-OUTPUT/);
+});
+
 test("stores a human correction once and refuses a second resolution", async () => {
   const { env, db } = environment();
   const testId = "0123456789abcdef0123456789abcdef";
