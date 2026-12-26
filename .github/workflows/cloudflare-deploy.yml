@@ -45,7 +45,15 @@ jobs:
         run: python scripts/check_cloudflare_deploy_config.py --config wrangler.toml --target production
 
       - name: Compile isolated Production Worker without deploying
-        run: npx --yes wrangler@4.166.0 deploy --config wrangler.toml --env production --dry-run
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$(npx --yes wrangler@4.166.0 deploy --config wrangler.toml --env production --dry-run 2>&1)"
+          printf '%s\n' "$output"
+          if grep -Fq '[WARNING]' <<<"$output"; then
+            echo "Wrangler emitted Production configuration warnings; refusing this build."
+            exit 1
+          fi
 
       - name: Deploy the isolated Production Worker environment
         env:
