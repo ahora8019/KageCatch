@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           output="$(npx --yes wrangler@4.166.0 deploy --config wrangler.human-test.toml --dry-run 2>&1)"
-          printf '%s\\n' "$output"
+          printf '%s\n' "$output"
           if grep -Fq '[WARNING]' <<<"$output"; then
             echo "Wrangler emitted Human Test configuration warnings; refusing this build."
             exit 1
