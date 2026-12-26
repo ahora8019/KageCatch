@@ -76,7 +76,8 @@ The prediction file must use the same dataset ID and contain exactly one row for
     {
       "sample_id": "sample-0002",
       "decision": "review",
-      "character_id": null
+      "character_id": null,
+      "proposed_name": "Sakura Haruno"
     }
   ]
 }
@@ -88,11 +89,31 @@ Decision values:
 - unknown: the system explicitly abstained because no catalog identity was accepted; character_id must be null.
 - review: a human decision is required; character_id must be null.
 
-The confidence field is optional, must be between 0 and 1 when present, and is currently informational only. It is not used to compute accuracy or to infer calibration.
+The optional `proposed_name` field preserves a model suggestion attached to a review decision; it never represents an accepted identity. The confidence field is optional, must be between 0 and 1 when present, and is currently informational only. It is not used to compute accuracy or to infer calibration.
+
+## Run real batch inference
+
+The batch runner reads every verified image, calls the configured signed Cloudflare Worker recognition endpoint, and writes one dataset-bound prediction per sample. It never accepts a character automatically: model suggestions are recorded as `review`, while empty model output becomes `unknown`. The current provider's fixed 0.5 confidence placeholder is deliberately omitted.
+
+Set the endpoint and shared secret in the environment, then run:
+
+~~~bash
+export KAGECATCH_CHARACTER_RECOGNITION_URL="https://YOUR-WORKER.workers.dev"
+export KAGECATCH_CORE_SECRET="[the existing Core/Worker shared secret]"
+
+python -m kagecatch.recognition.inference \
+  --dataset datasets/character-eval-v1/dataset.json \
+  --output datasets/character-eval-v1/validation-predictions.json \
+  --concurrency 3
+~~~
+
+The runner supports concurrency from 1 to 8 and defaults to 3. It writes the output atomically. It does not run automatically in CI and does not upload any images unless explicitly invoked against a configured Worker.
+
+For the one final frozen-model test run, add `--final-test` to the inference command. Do not use that flag during model or prompt development.
 
 ## Run the offline scorer
 
-After a separate inference process has produced a complete prediction file:
+After inference has produced a complete prediction file:
 
 ~~~bash
 python -m kagecatch.recognition.evaluation \
@@ -101,7 +122,7 @@ python -m kagecatch.recognition.evaluation \
   --output datasets/character-eval-v1/validation-report.json
 ~~~
 
-The current change does not include an inference runner. It validates inputs and scores recorded outputs only. Therefore it cannot yet produce real model-performance evidence on its own.
+The offline scorer validates the prediction artifact against the same manifest and computes decision-level metrics. A real model-performance result still requires a curated, labeled image dataset and an explicitly invoked inference run.
 
 ### Test-set protection
 
