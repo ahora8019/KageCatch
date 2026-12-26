@@ -379,14 +379,9 @@ async function recognize(request, env) {
     modelResult = await env.AI.run(MODEL_ID, {
       messages: [{
         role: "user",
-        content: [
-          { type: "text", text: PROMPT },
-          {
-            type: "image_url",
-            image_url: { url: "data:" + mediaType + ";base64," + base64Encode(imageBytes) },
-          },
-        ],
+        content: PROMPT,
       }],
+      image: "data:" + mediaType + ";base64," + base64Encode(imageBytes),
       guided_json: RESPONSE_SCHEMA,
       temperature: 0,
       max_tokens: 64,
