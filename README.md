@@ -113,7 +113,7 @@ uvicorn kagecatch.core_api:app --host 0.0.0.0 --port 8000
 
 ## Documentation
 
-The `docs/` directory contains project decisions and operational guidance. Historical proposals may be retained for context; current behavior is governed by the active code and the latest accepted architecture decisions.
+The `docs/` directory contains project decisions and operational guidance. See [Character Recognition Evaluation](docs/CHARACTER_EVALUATION.md) for the versioned dataset format, validation/test isolation, offline scoring command, and metric definitions. Historical proposals may be retained for context; current behavior is governed by the active code and the latest accepted architecture decisions.
 
 ---
 

@@ -1,0 +1,141 @@
+# Character Recognition Evaluation
+
+**Status:** The manifest validator and offline scorer are implemented. A real model evaluation has not yet run because the repository contains no labeled evaluation images or prediction records.
+
+## Purpose
+
+The evaluator scores recorded recognition decisions against a versioned set of human labels. It is deliberately separate from the vision provider and Catch pipeline. It does not contact Cloudflare Workers AI, send Telegram requests, fit a model, select thresholds, or authorize Catch.
+
+The current Worker provider emits a fixed confidence value of 0.5 and requires human review. That value is a placeholder, not a calibrated probability. The scorer records an optional confidence field for traceability but does not use it in any metric.
+
+## Dataset layout
+
+Keep private or licensed images, labels, and prediction files outside Git. The root /datasets/ directory is ignored by Git.
+
+~~~text
+datasets/
+  character-eval-v1/
+    dataset.json
+    images/
+      sample-0001.jpg
+      sample-0002.png
+    validation-predictions.json
+~~~
+
+The manifest is schema version 1:
+
+~~~json
+{
+  "schema_version": 1,
+  "dataset_id": "character-eval-v1-validation",
+  "split": "validation",
+  "samples": [
+    {
+      "sample_id": "sample-0001",
+      "image": "images/sample-0001.jpg",
+      "sha256": "REPLACE_WITH_THE_IMAGE_SHA256",
+      "expected_outcome": "known",
+      "expected_character_id": "sakura-001"
+    },
+    {
+      "sample_id": "sample-0002",
+      "image": "images/sample-0002.png",
+      "sha256": "REPLACE_WITH_THE_IMAGE_SHA256",
+      "expected_outcome": "unknown",
+      "expected_character_id": null
+    }
+  ]
+}
+~~~
+
+Allowed expected outcomes:
+
+- known: the image has one unambiguous character identity in the catalog; provide its exact character ID.
+- unknown: the image does not contain a character represented in the catalog; the character ID must be null.
+- ambiguous: the image does not support one defensible identity; the character ID must be null.
+
+Only validation and test splits are accepted. Training data is not an evaluation input. Each sample ID must be unique. Exact duplicate image hashes are rejected within one manifest. Group near-duplicate frames from the same source video, scene, episode, or image sequence into the same split; exact-hash checks cannot detect visual near-duplicates across separate manifests.
+
+The image path must be relative to the directory containing dataset.json. Only JPEG, PNG, and WebP are accepted. Each image must be non-empty, no larger than 5 MiB, and match its declared lowercase SHA-256 digest. Path traversal and symlinks resolving outside the dataset directory are rejected.
+
+## Prediction format
+
+The prediction file must use the same dataset ID and contain exactly one row for every sample ID. Rows may appear in any order.
+
+~~~json
+{
+  "schema_version": 1,
+  "dataset_id": "character-eval-v1-validation",
+  "predictions": [
+    {
+      "sample_id": "sample-0001",
+      "decision": "known",
+      "character_id": "sakura-001",
+      "confidence": 0.5
+    },
+    {
+      "sample_id": "sample-0002",
+      "decision": "review",
+      "character_id": null
+    }
+  ]
+}
+~~~
+
+Decision values:
+
+- known: the system accepted one catalog character; character_id is required.
+- unknown: the system explicitly abstained because no catalog identity was accepted; character_id must be null.
+- review: a human decision is required; character_id must be null.
+
+The confidence field is optional, must be between 0 and 1 when present, and is currently informational only. It is not used to compute accuracy or to infer calibration.
+
+## Run the offline scorer
+
+After a separate inference process has produced a complete prediction file:
+
+~~~bash
+python -m kagecatch.recognition.evaluation \
+  --dataset datasets/character-eval-v1/dataset.json \
+  --predictions datasets/character-eval-v1/validation-predictions.json \
+  --output datasets/character-eval-v1/validation-report.json
+~~~
+
+The current change does not include an inference runner. It validates inputs and scores recorded outputs only. Therefore it cannot yet produce real model-performance evidence on its own.
+
+### Test-set protection
+
+Use validation results for model comparison and threshold/calibration decisions. Freeze the model, prompt, catalog, and decision policy before opening the test results. The test split is refused unless the caller explicitly supplies --final-test:
+
+~~~bash
+python -m kagecatch.recognition.evaluation \
+  --dataset datasets/character-eval-v1/test/dataset.json \
+  --predictions datasets/character-eval-v1/test/predictions.json \
+  --output datasets/character-eval-v1/test/report.json \
+  --final-test
+~~~
+
+The flag is an explicit release gate, not a technical mechanism that can prevent a user from rerunning the test or tuning from its results. The project process must keep the test set sealed until the final evaluation.
+
+## Report metrics
+
+- accuracy: strict correctness across all samples. Known samples require an exact character-ID match. Unknown samples are considered safely handled when the decision is unknown or review. Ambiguous samples are correct only when sent to review.
+- known_accuracy: exact identity matches divided by all samples labeled known.
+- accepted_accuracy: correctly accepted known identities divided by every accepted known decision, including unsafe acceptances on unknown or ambiguous samples.
+- coverage: fraction of all samples accepted as known.
+- abstention_rate: fraction of all samples classified as unknown or review rather than accepted as known.
+- unsafe_acceptance_rate: accepted-known decisions on unknown or ambiguous ground truth divided by all unknown and ambiguous samples.
+- unknown_rejection_rate and ambiguous_review_rate: the corresponding safe-rejection rates for those label groups.
+- macro_character_recall and per_character: per-identity recall, so frequent characters do not hide weak performance on less common identities.
+- confusion_matrix: expected label versus predicted character ID or abstention decision.
+
+A missing denominator is reported as null, not zero. No metric is a claim of production readiness. Human-reviewed predictions are not automatically correct identity recognitions; the metric definitions deliberately distinguish safe abstention from correct known-character identification.
+
+## Evaluation protocol
+
+1. Curate representative images from the actual capture conditions and label them independently of model output.
+2. Include supported catalog characters, unknown characters, and genuinely ambiguous examples. Avoid a dataset containing only easy, centered character portraits.
+3. Keep labels and image sources versioned. Record the dataset ID and preserve image hashes so a result can be reproduced against the same bytes.
+4. Use validation data to compare prompts, catalog revisions, or thresholds. Record every validation experiment separately.
+5. Freeze the complete decision policy before the one final test-set evaluation. Never use test outcomes to select a model, prompt, catalog entry, or threshold.
+6. Keep Catch disabled regardless of the evaluation score. Recognition metrics do not replace explicit account consent, target-command verification, admission controls, or release authorization.

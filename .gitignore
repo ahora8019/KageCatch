@@ -5,6 +5,8 @@
 .env.*
 !.env.example
 data/
+# Local evaluation images, labels, and prediction artifacts
+/datasets/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
