@@ -9,6 +9,15 @@ from pathlib import Path
 from typing import Any
 
 
+def _required_string(table: dict[str, Any], key: str, scope: str) -> str:
+    value = table.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"every {scope} binding must declare {key} as non-empty strings"
+        )
+    return value.strip()
+
+
 def _d1_bindings(config: dict[str, Any], scope: str) -> list[dict[str, str]]:
     databases = config.get("d1_databases")
     if not isinstance(databases, list) or not databases:
@@ -18,18 +27,15 @@ def _d1_bindings(config: dict[str, Any], scope: str) -> list[dict[str, str]]:
     for database in databases:
         if not isinstance(database, dict):
             raise ValueError(f"every {scope} D1 binding must be a table")
-        binding = str(database.get("binding", "")).strip()
-        name = str(database.get("database_name", "")).strip()
-        database_id = str(database.get("database_id", "")).strip()
-        if not binding or not name or not database_id:
-            raise ValueError(
-                f"every {scope} D1 binding must declare binding, database_name, and database_id"
-            )
         parsed.append(
             {
-                "binding": binding,
-                "database_name": name,
-                "database_id": database_id,
+                "binding": _required_string(database, "binding", f"{scope} D1"),
+                "database_name": _required_string(
+                    database, "database_name", f"{scope} D1"
+                ),
+                "database_id": _required_string(
+                    database, "database_id", f"{scope} D1"
+                ),
             }
         )
     return parsed
@@ -49,12 +55,10 @@ def _durable_object_bindings(config: dict[str, Any], scope: str) -> list[dict[st
     for binding in bindings:
         if not isinstance(binding, dict):
             raise ValueError(f"every {scope} Durable Object binding must be a table")
-        name = str(binding.get("name", "")).strip()
-        class_name = str(binding.get("class_name", "")).strip()
-        if not name or not class_name:
-            raise ValueError(
-                f"every {scope} Durable Object binding must declare name and class_name"
-            )
+        name = _required_string(binding, "name", f"{scope} Durable Object")
+        class_name = _required_string(
+            binding, "class_name", f"{scope} Durable Object"
+        )
         if binding.get("script_name") or binding.get("environment"):
             raise ValueError(
                 f"{scope} cannot use external Durable Object references"
@@ -67,7 +71,10 @@ def validate_config(config: dict[str, Any], target: str) -> None:
     if target not in {"preview", "production"}:
         raise ValueError("target must be 'preview' or 'production'")
 
-    worker_name = str(config.get("name", "")).lower()
+    worker_name_value = config.get("name")
+    if not isinstance(worker_name_value, str) or not worker_name_value.strip():
+        raise ValueError("Wrangler configuration must declare a non-empty Worker name")
+    worker_name = worker_name_value.lower()
     preview_databases = _d1_bindings(config, "Preview configuration")
 
     if target == "preview":
