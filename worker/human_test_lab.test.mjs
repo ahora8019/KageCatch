@@ -148,6 +148,26 @@ test("runs image recognition and persists only a digest plus a pending human dec
   assert.equal(JSON.stringify(db.rows[0]).includes("iVBOR"), false);
 });
 
+test("accepts the documented multimodal Workers AI result.description envelope", async () => {
+  const { env, db } = environment();
+  env.AI.run = async () => ({
+    description: JSON.stringify({ character_name: "Makima" }),
+  });
+  const response = await handleHumanTestRequest(
+    new Request("https://lab.example/api/recognize", {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: pngForm(),
+    }),
+    env,
+  );
+  const result = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(result.suggestion, "Makima");
+  assert.equal(db.rows.length, 1);
+});
+
 test("accepts the documented nested Workers AI result.response envelope", async () => {
   const { env, db } = environment();
   env.AI.run = async () => ({
