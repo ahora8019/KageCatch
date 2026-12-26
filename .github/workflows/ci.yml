@@ -30,7 +30,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   worker:
-    name: Cloudflare Worker tests
+    name: Cloudflare Worker tests and config validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,3 +39,5 @@ jobs:
           node-version: "22"
       - name: Run Worker tests
         run: node --test worker/*.test.mjs
+      - name: Validate Preview Wrangler configuration without deploying
+        run: npx --yes wrangler@4.166.0 deploy --config wrangler.toml --dry-run

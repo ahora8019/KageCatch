@@ -7,7 +7,7 @@
 
 - Render Core Preview: `kagecatch-core-preview` is Live on the Free plan in Frankfurt. Its service configuration has no HTTP health-check path configured.
 - Core `/healthz` is a liveness endpoint only. `/readyz` reports whether authentication, the session manager, and execution runtime are configured; it returns no secret values.
-- Cloudflare Worker: `kagecatch-control` is bound to the Preview D1 database. The current Wrangler deployment config is Preview-oriented. The deployed Worker version predates the latest GitHub mainline changes.
+- Cloudflare Worker: `kagecatch-control` is bound to the Preview D1 database. The current Wrangler top-level configuration is Preview-oriented. The deployed Worker version predates the latest GitHub mainline changes.
 - Preview D1 migration ledger was queried read-only on 2026-12-26: migrations `0001` through `0011` are all recorded. The latest applied migration is `0011_worker_replay_nonces.sql`.
 - Preview D1 contains the operational session, auth-challenge, review, panel, queue, Catch-admission, and replay-nonce tables.
 - Preview D1 has the index `idx_manual_review_spawn_context` on `manual_review_items(user_id, review_id, status)`. This index was present in the live schema but missing from the checked-in migration history. PR #115 adds migration `0012_manual_review_spawn_context_index.sql` using `CREATE INDEX IF NOT EXISTS`; it is not applied to the live database by this PR.
@@ -28,8 +28,11 @@
 Production must be isolated, not relabeled Preview:
 
 - A separate Production D1 database and its own migration ledger.
-- A separate Production Durable Object namespace for ConnectionLinkStore; do not share the Preview namespace.
-- A dedicated Worker Production environment with its own D1/DO bindings, route, and secret bindings.
+- An explicit `[env.production]` Wrangler environment. Since Wrangler bindings are not inherited across environments, this environment must declare its own D1 and Durable Object bindings.
+- The Production D1 binding must use a database ID different from every top-level Preview D1 binding and a database name without `preview` or `local`.
+- The Production Durable Object bindings must preserve the code-facing binding names/classes but must not point to an external Worker via `script_name` or `environment`. Deploying with `--env production` creates the distinct Worker environment and keeps its Durable Object namespace separate from the top-level Preview Worker.
+- The controlled deployment workflow validates these requirements, deploys only with `wrangler deploy --env production`, and smoke-tests the environment-specific Worker URL. With the current top-level Worker name, Wrangler's environment name is `kagecatch-control-production`.
+- Production Worker secrets and variables must be configured for that environment before a successful health smoke test. Never copy secret values into the repository.
 - A separate Render Core Production service with explicit environment values, a readiness health check, and a durable external session/queue store. Do not rely on the Free service's local filesystem for durable state.
 - A test bot/token and a rehearsed rollback plan before changing the real bot webhook.
 - A migration parity check against the complete checked-in migration chain, including migration 0012 after it is merged and applied to the intended target.
